@@ -1,9 +1,8 @@
-/**
- * 主JavaScript文件
+﻿/**
+ * 涓籎avaScript鏂囦欢
  */
 
-// WebP 支持探测（用于懒加载时优先加载 WebP）
-window.__supportsWebP = false;
+// WebP 鏀寔鎺㈡祴锛堢敤浜庢噿鍔犺浇鏃朵紭鍏堝姞杞?WebP锛?window.__supportsWebP = false;
 (function() {
     try {
         var img = new Image();
@@ -15,36 +14,113 @@ window.__supportsWebP = false;
         img.onerror = function () {
             window.__supportsWebP = false;
         };
-        // 一个极小的 WebP 测试图片（1x1）
-        img.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+        // 涓€涓瀬灏忕殑 WebP 娴嬭瘯鍥剧墖锛?x1锛?        img.src = 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
     } catch (e) {
         window.__supportsWebP = false;
     }
 })();
 
-// 页面加载完成后执行
-document.addEventListener('DOMContentLoaded', function() {
-    // 初始化所有功能
-    initPageLoader();
-    initToastSystem();
+window.App = window.App || (function() {
+    var registry = {};
+    var currentPage = '';
+
+    function getPage(root) {
+        var scope = root && root.querySelector ? root : document;
+        var main = scope.querySelector('.page-main') || document.querySelector('.page-main');
+        return main ? (main.getAttribute('data-page') || '') : '';
+    }
+
+    function run(name, root, page) {
+        if (typeof registry[name] !== 'function') return;
+        try {
+            registry[name](root || document, page || currentPage);
+        } catch (error) {
+            console.error('[App] init failed:', name, error);
+        }
+    }
+
+    return {
+        register: function(name, init) {
+            if (!name || typeof init !== 'function') return;
+            registry[name] = init;
+        },
+        initPage: function(root) {
+            currentPage = getPage(root);
+            run('common', root, currentPage);
+            run(currentPage, root, currentPage);
+            document.dispatchEvent(new CustomEvent('app:page-ready', {
+                detail: { page: currentPage, root: root || document }
+            }));
+        },
+        getPage: function() {
+            return currentPage || getPage(document);
+        }
+    };
+})();
+
+window.App.register('common', function() {
     initAnimations();
     initLazyLoading();
     initAlbumImagePrefetch();
-    initHeaderBannerLazyLoad();
+    initAlbumFrontUpload();
     initLoveCounter();
     initStatCounters();
-    // initFloatingHearts(); // 可选：漂浮爱心动画
+    initHeroCarousel();
     initMasonryLayout();
     initInteractiveAnimations();
     initHomeSectionAnimations();
-    initPageAnimations(); // 通用页面动画
+    initPageAnimations();
+});
+
+// Page init
+document.addEventListener('DOMContentLoaded', function() {
+    initPageLoader();
+    initToastSystem();
+    initHeaderBannerLazyLoad();
+    initHeartCursorTrail();
+    window.App.initPage(document);
 });
 
 /**
- * 顶部气泡通知系统
+ * 棣栭〉 Hero 杞挱鍥? */
+function initHeroCarousel() {
+    var carousel = document.getElementById('heroCarousel');
+    if (!carousel) return;
+    if (carousel.__heroCarouselReady) return;
+    carousel.__heroCarouselReady = true;
+    var slides = carousel.querySelectorAll('.hero-slide');
+    var dots   = carousel.querySelectorAll('.hero-dot');
+    if (slides.length <= 1) return;
+    var current = 0, total = slides.length, timer = null, paused = false;
+    function goTo(idx) {
+        slides[current].classList.remove('hero-slide-active');
+        dots[current] && dots[current].classList.remove('hero-dot-active');
+        current = (idx + total) % total;
+        var s = slides[current];
+        s.style.animation = 'none'; void s.offsetWidth; s.style.animation = '';
+        s.classList.add('hero-slide-active');
+        dots[current] && dots[current].classList.add('hero-dot-active');
+    }
+    function startTimer() {
+        clearInterval(timer);
+        timer = setInterval(function () { if (!paused) goTo(current + 1); }, 6000);
+    }
+    dots.forEach(function (dot) {
+        dot.addEventListener('click', function () {
+            goTo(parseInt(dot.getAttribute('data-idx'), 10)); startTimer();
+        });
+    });
+    carousel.addEventListener('mouseenter', function () { paused = true; });
+    carousel.addEventListener('mouseleave', function () { paused = false; });
+    carousel.addEventListener('touchstart',  function () { paused = true; }, { passive: true });
+    carousel.addEventListener('touchend',    function () { paused = false; startTimer(); }, { passive: true });
+    startTimer();
+}
+
+/**
+ * 椤堕儴姘旀场閫氱煡绯荤粺
  */
 function initToastSystem() {
-    // 创建/获取容器
     function getToastContainer() {
         var container = document.getElementById('toast-container');
         if (!container) {
@@ -55,79 +131,218 @@ function initToastSystem() {
         }
         return container;
     }
-
-    // 暴露全局调用方法
     window.showToast = function(message, type) {
         if (!message) return;
         var container = getToastContainer();
         var toast = document.createElement('div');
         var msg = document.createElement('div');
-
         type = type || 'info';
-
         toast.className = 'toast' + (type ? ' toast-' + type : '');
         msg.className = 'toast-message';
         msg.textContent = message;
-
         toast.appendChild(msg);
         container.appendChild(toast);
-
-        // 点击立即关闭
         toast.addEventListener('click', function () {
             toast.classList.add('toast-hide');
-            setTimeout(function () {
-                if (toast.parentNode) {
-                    toast.parentNode.removeChild(toast);
-                }
-            }, 220);
+            setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, 220);
         });
-
-        // 自动关闭
-        var duration = type === 'error' ? 5200 : 3600;
-        setTimeout(function () {
-            toast.classList.add('toast-hide');
-        }, duration);
-        setTimeout(function () {
-            if (toast.parentNode) {
-                toast.parentNode.removeChild(toast);
-            }
-        }, duration + 260);
+        var dur = type === 'error' ? 5200 : 3600;
+        setTimeout(function () { toast.classList.add('toast-hide'); }, dur);
+        setTimeout(function () { if (toast.parentNode) toast.parentNode.removeChild(toast); }, dur + 260);
     };
-
-    // 将现有的 .alert 提示转换为气泡通知
     var alerts = document.querySelectorAll('.alert.alert-error, .alert.alert-success');
     alerts.forEach(function (el) {
         var text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        if (!text) {
-            el.style.display = 'none';
-            return;
-        }
-        var type = el.classList.contains('alert-error') ? 'error' : 'success';
-        window.showToast(text, type);
+        if (!text) { el.style.display = 'none'; return; }
+        window.showToast(text, el.classList.contains('alert-error') ? 'error' : 'success');
         el.style.display = 'none';
     });
 }
 
 /**
- * 页面加载动画 - 优化版
- */
+ * 椤甸潰鍔犺浇鍔ㄧ敾 - 浼樺寲鐗? */
+function initAlbumFrontUpload() {
+    var triggers = document.querySelectorAll('[data-album-upload]');
+    if (!triggers.length) return;
+
+    var modal = null;
+
+    function toast(message, type) {
+        if (window.showToast) {
+            window.showToast(message, type || 'info');
+        } else {
+            alert(message);
+        }
+    }
+
+    function ensureModal() {
+        if (modal) return modal;
+
+        modal = document.createElement('div');
+        modal.className = 'album-upload-modal';
+        modal.innerHTML = '' +
+            '<div class="album-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="album-upload-title">' +
+                '<button type="button" class="album-upload-close" aria-label="关闭上传窗口"><i class="fas fa-xmark"></i></button>' +
+                '<div class="album-upload-heading">' +
+                    '<span><i class="fas fa-images"></i> 爱情相册</span>' +
+                    '<h3 id="album-upload-title">上传照片</h3>' +
+                    '<p>把这一刻放进相册里，稍后会自动出现在照片墙中。</p>' +
+                '</div>' +
+                '<form class="album-upload-form">' +
+                    '<input type="hidden" name="album_id" value="">' +
+                    '<input type="hidden" name="_token" value="">' +
+                    '<label class="album-upload-drop">' +
+                        '<input type="file" name="images[]" accept="image/jpeg,image/png,image/gif,image/webp" multiple>' +
+                        '<span class="album-upload-drop-icon"><i class="fas fa-cloud-arrow-up"></i></span>' +
+                        '<strong>选择照片</strong>' +
+                        '<small>支持 JPG、PNG、GIF、WebP，可一次多选</small>' +
+                    '</label>' +
+                    '<div class="album-upload-file-list" aria-live="polite"></div>' +
+                    '<label class="album-upload-desc">' +
+                        '<span>照片描述</span>' +
+                        '<textarea name="description" maxlength="255" rows="3" placeholder="写一句只有你们懂的话，可留空"></textarea>' +
+                    '</label>' +
+                    '<button type="submit" class="album-upload-submit">' +
+                        '<i class="fas fa-heart"></i>' +
+                        '<span>上传到相册</span>' +
+                    '</button>' +
+                '</form>' +
+            '</div>';
+
+        document.body.appendChild(modal);
+
+        var closeBtn = modal.querySelector('.album-upload-close');
+        var form = modal.querySelector('.album-upload-form');
+        var fileInput = modal.querySelector('input[type="file"]');
+        var fileList = modal.querySelector('.album-upload-file-list');
+        var submitBtn = modal.querySelector('.album-upload-submit');
+
+        function closeModal() {
+            modal.classList.remove('active');
+            document.body.classList.remove('album-upload-open');
+            form.reset();
+            fileList.textContent = '';
+            submitBtn.disabled = false;
+            submitBtn.querySelector('span').textContent = '\u4e0a\u4f20\u5230\u76f8\u518c';
+        }
+
+        closeBtn.addEventListener('click', closeModal);
+        modal.addEventListener('click', function (event) {
+            if (event.target === modal) {
+                closeModal();
+            }
+        });
+
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && modal.classList.contains('active')) {
+                closeModal();
+            }
+        });
+
+        fileInput.addEventListener('change', function () {
+            var files = Array.from(fileInput.files || []);
+            if (!files.length) {
+                fileList.textContent = '';
+                return;
+            }
+
+            var totalSize = files.reduce(function (sum, file) {
+                return sum + file.size;
+            }, 0);
+            var sizeMb = (totalSize / 1024 / 1024).toFixed(1);
+            fileList.textContent = '已选择 ' + files.length + ' 张，约 ' + sizeMb + 'MB';
+        });
+
+        form.addEventListener('submit', function (event) {
+            event.preventDefault();
+
+            if (!fileInput.files || !fileInput.files.length) {
+                toast('请先选择要上传的照片', 'error');
+                return;
+            }
+
+            var formData = new FormData(form);
+            submitBtn.disabled = true;
+            submitBtn.querySelector('span').textContent = '正在上传...';
+
+            fetch('/api/album_upload.php', {
+                method: 'POST',
+                body: formData,
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
+                credentials: 'same-origin'
+            })
+                .then(function (response) {
+                    return response.json().catch(function () {
+                        return { success: false, message: '上传响应异常，请稍后重试' };
+                    });
+                })
+                .then(function (data) {
+                    if (!data || !data.success) {
+                        throw new Error((data && data.message) || '上传失败，请稍后重试');
+                    }
+
+                    toast(data.message || '照片上传成功', 'success');
+                    setTimeout(function () {
+                        window.location.reload();
+                    }, 650);
+                })
+                .catch(function (error) {
+                    submitBtn.disabled = false;
+                    submitBtn.querySelector('span').textContent = '\u4e0a\u4f20\u5230\u76f8\u518c';
+                    toast(error.message || '上传失败，请稍后重试', 'error');
+                });
+        });
+
+        modal.__openAlbumUpload = function (trigger) {
+            var albumId = trigger.getAttribute('data-album-id') || '';
+            var albumName = trigger.getAttribute('data-album-name') || '爱情相册';
+            var token = trigger.getAttribute('data-csrf-token') || '';
+
+            form.reset();
+            fileList.textContent = '';
+            form.querySelector('input[name="album_id"]').value = albumId;
+            form.querySelector('input[name="_token"]').value = token;
+            modal.querySelector('#album-upload-title').textContent = '\u4e0a\u4f20\u5230 ' + albumName;
+            submitBtn.disabled = false;
+            submitBtn.querySelector('span').textContent = '\u4e0a\u4f20\u5230\u76f8\u518c';
+            modal.classList.add('active');
+            document.body.classList.add('album-upload-open');
+            setTimeout(function () {
+                fileInput.focus();
+            }, 80);
+        };
+
+        return modal;
+    }
+
+    triggers.forEach(function (trigger) {
+        trigger.addEventListener('click', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            ensureModal().__openAlbumUpload(trigger);
+        });
+    });
+}
+
 function initPageLoader() {
     const loader = document.createElement('div');
     loader.className = 'page-loader';
     loader.innerHTML = `
         <div class="loader-content">
             <div class="triple-spinner"></div>
-            <div class="loader-text">页面加载中...</div>
+            <div class="loader-text">\u9875\u9762\u52a0\u8f7d\u4e2d...</div>
         </div>
     `;
     document.body.appendChild(loader);
 
-    // 默认在页面完全就绪前，不触发真实图片加载
+    // 榛樿鍦ㄩ〉闈㈠畬鍏ㄥ氨缁墠锛屼笉瑙﹀彂鐪熷疄鍥剧墖鍔犺浇
     if (typeof window.__pageReadyForImages === 'undefined') {
         window.__pageReadyForImages = false;
     }
-    // 相册详情页图片提前加载标记：在 window.load 触发后置为 true，
-    // 这样相册图片可以在加载动画淡出之前就开始请求。
+    // 鐩稿唽璇︽儏椤靛浘鐗囨彁鍓嶅姞杞芥爣璁帮細鍦?window.load 瑙﹀彂鍚庣疆涓?true锛?
+    // 杩欐牱鐩稿唽鍥剧墖鍙互鍦ㄥ姞杞藉姩鐢绘贰鍑轰箣鍓嶅氨寮€濮嬭姹傘€?
     if (typeof window.__pageReadyForAlbumImages === 'undefined') {
         window.__pageReadyForAlbumImages = false;
     }
@@ -144,10 +359,10 @@ function initPageLoader() {
                 loader.remove();
             }
 
-            // 标记页面已准备好，可以开始加载懒加载图片
+            // 鏍囪椤甸潰宸插噯澶囧ソ锛屽彲浠ュ紑濮嬪姞杞芥噿鍔犺浇鍥剧墖
             window.__pageReadyForImages = true;
 
-            // 通知所有依赖“页面图片就绪”的组件（例如首页大图背景）可以开始加载
+            // 閫氱煡鎵€鏈変緷璧栤€滈〉闈㈠浘鐗囧氨缁€濈殑缁勪欢锛堜緥濡傞椤靛ぇ鍥捐儗鏅級鍙互寮€濮嬪姞杞?
             try {
                 if (typeof document !== 'undefined' && typeof document.dispatchEvent === 'function') {
                     let evt;
@@ -162,22 +377,22 @@ function initPageLoader() {
                     }
                 }
             } catch (e) {
-                // 忽略事件派发错误，避免影响主流程
+                // 蹇界暐浜嬩欢娲惧彂閿欒锛岄伩鍏嶅奖鍝嶄富娴佺▼
             }
 
-            // 如果有在此之前已经进入视口但被“挂起”的懒加载图片，这里一次性触发
+            // 濡傛灉鏈夊湪姝や箣鍓嶅凡缁忚繘鍏ヨ鍙ｄ絾琚€滄寕璧封€濈殑鎳掑姞杞藉浘鐗囷紝杩欓噷涓€娆℃€цЕ鍙?
             if (typeof window.__flushPendingLazyImages === 'function') {
                 window.__flushPendingLazyImages();
             }
 
-            // 文章正文内图片：点击放大预览（复用相册灯箱样式）
+            // 鏂囩珷姝ｆ枃鍐呭浘鐗囷細鐐瑰嚮鏀惧ぇ棰勮锛堝鐢ㄧ浉鍐岀伅绠辨牱寮忥級
             try {
                 var articleImages = document.querySelectorAll('.article-detail .article-content img');
                 if (articleImages.length) {
                     var imageList = Array.prototype.slice.call(articleImages);
                     var lightbox = document.getElementById('lightbox');
 
-                    // 若当前页面没有相册灯箱结构，则为文章动态创建一个仅支持单张预览的简化版
+                    // 鑻ュ綋鍓嶉〉闈㈡病鏈夌浉鍐岀伅绠辩粨鏋勶紝鍒欎负鏂囩珷鍔ㄦ€佸垱寤轰竴涓粎鏀寔鍗曞紶棰勮鐨勭畝鍖栫増
                     if (!lightbox) {
                         lightbox = document.createElement('div');
                         lightbox.id = 'lightbox';
@@ -224,7 +439,7 @@ function initPageLoader() {
                         });
                     }
 
-                    // ESC 关闭文章灯箱
+                    // ESC 鍏抽棴鏂囩珷鐏
                     document.addEventListener('keydown', function (e) {
                         if (e.key === 'Escape' && lightbox.classList.contains('active')) {
                             closeArticleLightbox();
@@ -232,15 +447,15 @@ function initPageLoader() {
                     });
                 }
             } catch (e) {
-                // 忽略文章图片灯箱绑定失败
+                // 蹇界暐鏂囩珷鍥剧墖鐏缁戝畾澶辫触
             }
         }, 600);
     }
 
-    // 正常情况：等 window.load 后略微延迟再关闭
+    // 姝ｅ父鎯呭喌锛氱瓑 window.load 鍚庣暐寰欢杩熷啀鍏抽棴
     window.addEventListener('load', function() {
-        // 一旦 window.load 触发，就允许相册详情页图片开始加载，
-        // 利用加载动画展示期间这段时间尽早准备好图片。
+        // 涓€鏃?window.load 瑙﹀彂锛屽氨鍏佽鐩稿唽璇︽儏椤靛浘鐗囧紑濮嬪姞杞斤紝
+        // 鍒╃敤鍔犺浇鍔ㄧ敾灞曠ず鏈熼棿杩欐鏃堕棿灏芥棭鍑嗗濂藉浘鐗囥€?
         window.__pageReadyForAlbumImages = true;
         if (typeof window.__flushPendingAlbumImages === 'function') {
             window.__flushPendingAlbumImages();
@@ -248,14 +463,14 @@ function initPageLoader() {
         setTimeout(closeLoader, 200);
     });
 
-    // 兜底方案：即使 window.load 长时间不触发，也强制在最大时长后关闭加载动画
-    // 避免因为外部资源（如第三方字体/CDN 图片）挂起导致页面一直停留在“页面加载中…”
+    // 鍏滃簳鏂规锛氬嵆浣?window.load 闀挎椂闂翠笉瑙﹀彂锛屼篃寮哄埗鍦ㄦ渶澶ф椂闀垮悗鍏抽棴鍔犺浇鍔ㄧ敾
+    // 閬垮厤鍥犱负澶栭儴璧勬簮锛堝绗笁鏂瑰瓧浣?CDN 鍥剧墖锛夋寕璧峰鑷撮〉闈竴鐩村仠鐣欏湪鈥滈〉闈㈠姞杞戒腑鈥︹€?
     const MAX_LOADER_DURATION = 8000; // ms
     setTimeout(closeLoader, MAX_LOADER_DURATION);
 }
 
 /**
- * 初始化卡片进入动画
+ * 鍒濆鍖栧崱鐗囪繘鍏ュ姩鐢?
  */
 function initAnimations() {
     const cards = document.querySelectorAll(
@@ -263,7 +478,7 @@ function initAnimations() {
         '.article-card-large, .event-pill, .stat-card, .home-message-card'
     );
 
-    // 定义动画类型数组（更自然的动画）
+    // 瀹氫箟鍔ㄧ敾绫诲瀷鏁扮粍锛堟洿鑷劧鐨勫姩鐢伙級
     const animationTypes = [
         'fadeInUp',
         'fadeInDown',
@@ -282,10 +497,10 @@ function initAnimations() {
             if (entry.isIntersecting) {
                 const card = entry.target;
 
-                // 相册卡片和首页留言卡片由瀑布流布局函数单独处理，这里直接跳过
+                // 鐩稿唽鍗＄墖鍜岄椤电暀瑷€鍗＄墖鐢辩€戝竷娴佸竷灞€鍑芥暟鍗曠嫭澶勭悊锛岃繖閲岀洿鎺ヨ烦杩?
                 if ((card.classList.contains('album-card') &&
                      card.closest('.albums-masonry')) ||
-                    // 留言卡片（首页预览和留言墙页）统一交给瀑布流布局处理淡入动画
+                    // 鐣欒█鍗＄墖锛堥椤甸瑙堝拰鐣欒█澧欓〉锛夌粺涓€浜ょ粰鐎戝竷娴佸竷灞€澶勭悊娣″叆鍔ㄧ敾
                     (card.classList.contains('home-message-card') &&
                      (card.closest('.home-messages-masonry') || card.closest('.messages-masonry'))) ||
                     (card.classList.contains('message-item') &&
@@ -293,22 +508,22 @@ function initAnimations() {
                     return;
                 }
 
-                // 首页动态卡片：使用不规则滑入动画，单独处理，不与其他动画冲突
+                // 棣栭〉鍔ㄦ€佸崱鐗囷細浣跨敤涓嶈鍒欐粦鍏ュ姩鐢伙紝鍗曠嫭澶勭悊锛屼笉涓庡叾浠栧姩鐢诲啿绐?
                 if (card.classList.contains('article-card-large')) {
-                    // 不规则滑入：和相册卡片瀑布流一样的效果 - 轻微下移+透明，然后滑入
-                    // 每个卡片有随机的延迟和轻微的左右偏移，创造不规则感
+                    // 涓嶈鍒欐粦鍏ワ細鍜岀浉鍐屽崱鐗囩€戝竷娴佷竴鏍风殑鏁堟灉 - 杞诲井涓嬬Щ+閫忔槑锛岀劧鍚庢粦鍏?
+                    // 姣忎釜鍗＄墖鏈夐殢鏈虹殑寤惰繜鍜岃交寰殑宸﹀彸鍋忕Щ锛屽垱閫犱笉瑙勫垯鎰?
                     const baseOffsetY = 18;
-                    const randomExtraY = Math.random() * 12; // 额外 Y 位移（0-12px）
+                    const randomExtraY = Math.random() * 12; // 棰濆 Y 浣嶇Щ锛?-12px锛?
                     const offsetY = baseOffsetY + randomExtraY;
                     const direction = Math.random() > 0.5 ? 1 : -1;
-                    const offsetX = direction * (Math.random() * 8); // 左右轻微偏移（0-8px）
-                    const delay = index * 80 + Math.random() * 40; // 基础延迟 + 随机延迟（0-40ms）
-                    // 立即清除所有可能存在的动画类和样式，确保只执行一次动画
+                    const offsetX = direction * (Math.random() * 8); // 宸﹀彸杞诲井鍋忕Щ锛?-8px锛?
+                    const delay = index * 80 + Math.random() * 40; // 鍩虹寤惰繜 + 闅忔満寤惰繜锛?-40ms锛?
+                    // 绔嬪嵆娓呴櫎鎵€鏈夊彲鑳藉瓨鍦ㄧ殑鍔ㄧ敾绫诲拰鏍峰紡锛岀‘淇濆彧鎵ц涓€娆″姩鐢?
                     card.classList.remove('animate-ready', 'animate-in', 'animate-fadeInUp', 'animate-fadeInDown', 'animate-dynamic-card');
                     card.removeAttribute('style');
                     card.setAttribute('data-animation-handled', 'true');
 
-                    // 设置初始状态
+                    // 璁剧疆鍒濆鐘舵€?
                     card.style.opacity = '0';
                     card.style.transform = `translate3d(${offsetX}px, ${offsetY}px, 0)`;
                     card.style.transition = `opacity 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) ${delay}ms, transform 0.6s cubic-bezier(0.25, 0.46, 0.45, 0.94) ${delay}ms`;
@@ -326,31 +541,31 @@ function initAnimations() {
                     });
 
                     observer.unobserve(card);
-                    return; // 提前返回，不执行后续的通用动画
+                    return; // 鎻愬墠杩斿洖锛屼笉鎵ц鍚庣画鐨勯€氱敤鍔ㄧ敾
                 }
 
-                // 根据卡片类型选择不同的动画（更自然的动画）
+                // 鏍规嵁鍗＄墖绫诲瀷閫夋嫨涓嶅悓鐨勫姩鐢伙紙鏇磋嚜鐒剁殑鍔ㄧ敾锛?
                 let animationType;
                 if (card.classList.contains('event-pill')) {
-                    // 事件卡片：原地上下翻转
+                    // 浜嬩欢鍗＄墖锛氬師鍦颁笂涓嬬炕杞?
                     animationType = 'flipInY';
                 } else if (card.classList.contains('stat-card')) {
-                    // 统计卡片：缩放进入
+                    // 缁熻鍗＄墖锛氱缉鏀捐繘鍏?
                     animationType = 'zoomIn';
                 } else {
-                    // 其他卡片：从动画数组中循环选择
+                    // 鍏朵粬鍗＄墖锛氫粠鍔ㄧ敾鏁扮粍涓惊鐜€夋嫨
                     animationType = animationTypes[index % animationTypes.length];
                 }
 
-                // 通用类动画
+                // 閫氱敤绫诲姩鐢?
                 requestAnimationFrame(() => {
                     setTimeout(() => {
-                        // 添加动画类
+                        // 娣诲姞鍔ㄧ敾绫?
                         card.classList.add('animate-in', `animate-${animationType}`);
-                        // 动画完成后移除will-change以释放资源
+                        // 鍔ㄧ敾瀹屾垚鍚庣Щ闄ill-change浠ラ噴鏀捐祫婧?
                         setTimeout(() => {
                             card.classList.add('animation-complete');
-                        }, card.classList.contains('event-pill') ? 800 : 600); // flipInY动画是0.8s
+                        }, card.classList.contains('event-pill') ? 800 : 600); // flipInY鍔ㄧ敾鏄?.8s
                     }, index * 80);
                 });
 
@@ -363,12 +578,12 @@ function initAnimations() {
     });
 
     cards.forEach((card) => {
-        // 动态卡片不添加 animate-ready 类，避免CSS动画类冲突
+        // 鍔ㄦ€佸崱鐗囦笉娣诲姞 animate-ready 绫伙紝閬垮厤CSS鍔ㄧ敾绫诲啿绐?
         if (!card.classList.contains('article-card-large')) {
-            // 事件卡片：只添加类，不设置内联样式，让CSS完全控制
+            // 浜嬩欢鍗＄墖锛氬彧娣诲姞绫伙紝涓嶈缃唴鑱旀牱寮忥紝璁〤SS瀹屽叏鎺у埗
             if (card.classList.contains('event-pill')) {
-                // 确保初始状态是隐藏的（由CSS控制）
-                card.style.visibility = 'visible'; // 保持可见性，但opacity由CSS控制
+                // 纭繚鍒濆鐘舵€佹槸闅愯棌鐨勶紙鐢盋SS鎺у埗锛?
+                card.style.visibility = 'visible'; // 淇濇寔鍙鎬э紝浣唎pacity鐢盋SS鎺у埗
             }
             card.classList.add('animate-ready');
         }
@@ -377,35 +592,35 @@ function initAnimations() {
 }
 
 /**
- * 初始化懒加载
+ * 鍒濆鍖栨噿鍔犺浇
  */
 function initLazyLoading() {
     const images = document.querySelectorAll('img[data-src]');
 
-    // 用于记录在页面未完全就绪时，已经进入视口但尚未真正加载的图片
+    // 鐢ㄤ簬璁板綍鍦ㄩ〉闈㈡湭瀹屽叏灏辩华鏃讹紝宸茬粡杩涘叆瑙嗗彛浣嗗皻鏈湡姝ｅ姞杞界殑鍥剧墖
     const pendingImages = new Set();
 
     if (typeof window.__pageReadyForImages === 'undefined') {
         window.__pageReadyForImages = false;
     }
-    // 相册详情页图片允许在加载动画仍显示时提前加载，
-    // 通过单独的标记与普通图片区分开。
+    // 鐩稿唽璇︽儏椤靛浘鐗囧厑璁稿湪鍔犺浇鍔ㄧ敾浠嶆樉绀烘椂鎻愬墠鍔犺浇锛?
+    // 閫氳繃鍗曠嫭鐨勬爣璁颁笌鏅€氬浘鐗囧尯鍒嗗紑銆?
     if (typeof window.__pageReadyForAlbumImages === 'undefined') {
         window.__pageReadyForAlbumImages = false;
     }
 
-    // 为懒加载图片设置一个最小可感知的过渡时间，避免在极快网络下“瞬移”
+    // 涓烘噿鍔犺浇鍥剧墖璁剧疆涓€涓渶灏忓彲鎰熺煡鐨勮繃娓℃椂闂达紝閬垮厤鍦ㄦ瀬蹇綉缁滀笅鈥滅灛绉烩€?
     const MIN_FADE_DURATION = 180; // ms
 
     function loadLazyImage(img, observer) {
         if (!img || !img.dataset) return;
 
-        // 记录开始进入懒加载阶段的时间
+        // 璁板綍寮€濮嬭繘鍏ユ噿鍔犺浇闃舵鐨勬椂闂?
         if (!img.dataset.lazyStart) {
             img.dataset.lazyStart = String(Date.now());
         }
 
-        // 懒加载时再标记为 lazy-image，保留占位图可见
+        // 鎳掑姞杞芥椂鍐嶆爣璁颁负 lazy-image锛屼繚鐣欏崰浣嶅浘鍙
         img.classList.add('lazy-image');
 
         const handleLoad = () => {
@@ -417,18 +632,18 @@ function initLazyLoading() {
                 img.classList.add('image-loaded');
                 delete img.dataset.lazyStart;
 
-                // 如果该图片是通过预取方式加载的，加载完成后可安全释放 objectURL
+                // 濡傛灉璇ュ浘鐗囨槸閫氳繃棰勫彇鏂瑰紡鍔犺浇鐨勶紝鍔犺浇瀹屾垚鍚庡彲瀹夊叏閲婃斁 objectURL
                 if (img.dataset.prefetchedUrl) {
                     try {
                         URL.revokeObjectURL(img.dataset.prefetchedUrl);
                     } catch (e) {
-                        // 忽略释放错误，避免影响主流程
+                        // 蹇界暐閲婃斁閿欒锛岄伩鍏嶅奖鍝嶄富娴佺▼
                     }
                     delete img.dataset.prefetchedUrl;
                 }
 
-                // 相册详情页瀑布流：在相册图片真正加载完成并标记为 image-loaded 后，
-                // 主动通知瀑布流布局进行一次重排，避免懒加载后高度变化导致的卡片重叠。
+                // 鐩稿唽璇︽儏椤电€戝竷娴侊細鍦ㄧ浉鍐屽浘鐗囩湡姝ｅ姞杞藉畬鎴愬苟鏍囪涓?image-loaded 鍚庯紝
+                // 涓诲姩閫氱煡鐎戝竷娴佸竷灞€杩涜涓€娆￠噸鎺掞紝閬垮厤鎳掑姞杞藉悗楂樺害鍙樺寲瀵艰嚧鐨勫崱鐗囬噸鍙犮€?
                 const wall = img.closest('.album-photo-wall');
                 if (wall) {
                     try {
@@ -443,7 +658,7 @@ function initLazyLoading() {
                             document.dispatchEvent(evt);
                         }
                     } catch (e) {
-                        // 忽略事件派发错误，避免影响主流程
+                        // 蹇界暐浜嬩欢娲惧彂閿欒锛岄伩鍏嶅奖鍝嶄富娴佺▼
                     }
                 }
             }, remaining);
@@ -452,10 +667,10 @@ function initLazyLoading() {
         const isAlbumImage = img.closest('.album-photo-media') || img.closest('.album-grid-item');
 
         if (isAlbumImage) {
-            // 相册相关图片：只在真正的 data-src 加载完成后再标记 image-loaded
+            // 鐩稿唽鐩稿叧鍥剧墖锛氬彧鍦ㄧ湡姝ｇ殑 data-src 鍔犺浇瀹屾垚鍚庡啀鏍囪 image-loaded
             img.addEventListener('load', handleLoad, { once: true });
         } else {
-            // 其他图片：如果已经缓存完成，直接触发淡入；否则等待 load 事件
+            // 鍏朵粬鍥剧墖锛氬鏋滃凡缁忕紦瀛樺畬鎴愶紝鐩存帴瑙﹀彂娣″叆锛涘惁鍒欑瓑寰?load 浜嬩欢
             if (img.complete && img.naturalWidth !== 0) {
                 handleLoad();
             } else {
@@ -463,18 +678,18 @@ function initLazyLoading() {
             }
         }
 
-        // 目标 URL：优先选择 WebP，其次回退到原始 URL。
+        // 鐩爣 URL锛氫紭鍏堥€夋嫨 WebP锛屽叾娆″洖閫€鍒板師濮?URL銆?
         let targetUrl = img.dataset.src || '';
         const webpUrl = img.dataset.srcWebp || '';
 
-        // 如果已有通过 fetch 预取的结果，优先使用预取 URL（通常为最终实际请求的 URL）
+        // 濡傛灉宸叉湁閫氳繃 fetch 棰勫彇鐨勭粨鏋滐紝浼樺厛浣跨敤棰勫彇 URL锛堥€氬父涓烘渶缁堝疄闄呰姹傜殑 URL锛?
         const prefetchedUrl = img.dataset.prefetchedUrl;
         if (prefetchedUrl) {
             targetUrl = prefetchedUrl;
         } else if (webpUrl && window.__supportsWebP) {
             targetUrl = webpUrl;
 
-            // 如果 WebP 加载失败，优先回退到原始 data-src
+            // 濡傛灉 WebP 鍔犺浇澶辫触锛屼紭鍏堝洖閫€鍒板師濮?data-src
             const fallback = img.dataset.src || '';
             if (fallback) {
                 img.addEventListener('error', function handleError() {
@@ -501,10 +716,10 @@ function initLazyLoading() {
                 const img = entry.target;
                 const isAlbumImage = img.closest('.album-photo-media') || img.closest('.album-grid-item');
 
-                // 如果页面还没准备好加载图片，则将其加入待加载队列，等加载动画结束后再统一触发
+                // 濡傛灉椤甸潰杩樻病鍑嗗濂藉姞杞藉浘鐗囷紝鍒欏皢鍏跺姞鍏ュ緟鍔犺浇闃熷垪锛岀瓑鍔犺浇鍔ㄧ敾缁撴潫鍚庡啀缁熶竴瑙﹀彂
                 if (!window.__pageReadyForImages) {
-                    // 相册详情页图片：在 window.load 之后即可开始加载，
-                    // 不必等加载动画完全消失，从而在网络良好时尽可能提前准备好图片。
+                    // 鐩稿唽璇︽儏椤靛浘鐗囷細鍦?window.load 涔嬪悗鍗冲彲寮€濮嬪姞杞斤紝
+                    // 涓嶅繀绛夊姞杞藉姩鐢诲畬鍏ㄦ秷澶憋紝浠庤€屽湪缃戠粶鑹ソ鏃跺敖鍙兘鎻愬墠鍑嗗濂藉浘鐗囥€?
                     if (isAlbumImage && window.__pageReadyForAlbumImages) {
                         loadLazyImage(img, imageObserver);
                         return;
@@ -518,7 +733,7 @@ function initLazyLoading() {
             }
         });
     }, {
-        // 更严格的懒加载：仅在接近视口时才触发加载
+        // 鏇翠弗鏍肩殑鎳掑姞杞斤細浠呭湪鎺ヨ繎瑙嗗彛鏃舵墠瑙﹀彂鍔犺浇
         root: null,
         rootMargin: '0px 0px 150px 0px',
         threshold: 0.01
@@ -526,8 +741,8 @@ function initLazyLoading() {
 
     images.forEach(img => imageObserver.observe(img));
 
-    // 提供一个全局方法，供页面加载动画结束后调用：
-    // 将之前进入视口但被挂起的图片一次性触发真正加载
+    // 鎻愪緵涓€涓叏灞€鏂规硶锛屼緵椤甸潰鍔犺浇鍔ㄧ敾缁撴潫鍚庤皟鐢細
+    // 灏嗕箣鍓嶈繘鍏ヨ鍙ｄ絾琚寕璧风殑鍥剧墖涓€娆℃€цЕ鍙戠湡姝ｅ姞杞?
     window.__flushPendingLazyImages = function() {
         if (!window.__pageReadyForImages) return;
         pendingImages.forEach((img) => {
@@ -536,8 +751,8 @@ function initLazyLoading() {
         });
     };
 
-    // 提供一个仅针对相册详情页图片的刷新方法，在 window.load 之后即可调用，
-    // 让已经进入视口的相册图片在加载动画仍显示时就开始加载。
+    // 鎻愪緵涓€涓粎閽堝鐩稿唽璇︽儏椤靛浘鐗囩殑鍒锋柊鏂规硶锛屽湪 window.load 涔嬪悗鍗冲彲璋冪敤锛?
+    // 璁╁凡缁忚繘鍏ヨ鍙ｇ殑鐩稿唽鍥剧墖鍦ㄥ姞杞藉姩鐢讳粛鏄剧ず鏃跺氨寮€濮嬪姞杞姐€?
     window.__flushPendingAlbumImages = function() {
         pendingImages.forEach((img) => {
             const isAlbumImage = img.closest('.album-photo-media') || img.closest('.album-grid-item');
@@ -550,8 +765,8 @@ function initLazyLoading() {
 }
 
 /**
- * 相册详情页图片预取：在不阻塞 window.load 的前提下，
- * 提前通过 fetch 预取首屏附近的相册图片，提升好网场景下的首屏体验。
+ * 鐩稿唽璇︽儏椤靛浘鐗囬鍙栵細鍦ㄤ笉闃诲 window.load 鐨勫墠鎻愪笅锛?
+ * 鎻愬墠閫氳繃 fetch 棰勫彇棣栧睆闄勮繎鐨勭浉鍐屽浘鐗囷紝鎻愬崌濂界綉鍦烘櫙涓嬬殑棣栧睆浣撻獙銆?
  */
 function initAlbumImagePrefetch() {
     if (typeof window.fetch !== 'function' || typeof window.Blob === 'undefined') {
@@ -564,7 +779,7 @@ function initAlbumImagePrefetch() {
     const candidates = wall.querySelectorAll('.album-photo-media img[data-src]');
     if (!candidates.length) return;
 
-    const PREFETCH_LIMIT = 8; // 预取前 8 张相册图片
+    const PREFETCH_LIMIT = 8; // 棰勫彇鍓?8 寮犵浉鍐屽浘鐗?
     let count = 0;
 
     candidates.forEach((img) => {
@@ -578,7 +793,7 @@ function initAlbumImagePrefetch() {
 
         count++;
 
-        // 避免重复预取
+        // 閬垮厤閲嶅棰勫彇
         if (img.dataset.prefetching === '1' || img.dataset.prefetchedUrl) {
             return;
         }
@@ -596,7 +811,7 @@ function initAlbumImagePrefetch() {
                 img.dataset.prefetchedUrl = objectUrl;
             })
             .catch(function () {
-                // 预取失败时不影响正常懒加载，忽略错误
+                // 棰勫彇澶辫触鏃朵笉褰卞搷姝ｅ父鎳掑姞杞斤紝蹇界暐閿欒
             })
             .finally(function () {
                 delete img.dataset.prefetching;
@@ -605,7 +820,7 @@ function initAlbumImagePrefetch() {
 }
 
 /**
- * 全站图片加载失败时的统一兜底：使用本地 Coverloaderror 图
+ * 鍏ㄧ珯鍥剧墖鍔犺浇澶辫触鏃剁殑缁熶竴鍏滃簳锛氫娇鐢ㄦ湰鍦?Coverloaderror 鍥?
  */
 function initImageErrorFallback() {
     const FALLBACK_SRC = '/assets/images/Coverloaderror.jpg';
@@ -613,28 +828,29 @@ function initImageErrorFallback() {
     function onError(e) {
         const img = e.target;
         if (!img || img.tagName !== 'IMG') return;
+        if (img.dataset && img.dataset.mapTile === '1') return;
 
-        // 已经是兜底图，或没有 src 时不处理
+        // 宸茬粡鏄厹搴曞浘锛屾垨娌℃湁 src 鏃朵笉澶勭悊
         if (!img.src || img.src.indexOf('Coverloaderror.jpg') !== -1) return;
 
-        // 如果当前 src 是 webp，而 data-src 还有原始格式，先回退到原始 data-src
+        // 濡傛灉褰撳墠 src 鏄?webp锛岃€?data-src 杩樻湁鍘熷鏍煎紡锛屽厛鍥為€€鍒板師濮?data-src
         if (img.dataset && img.dataset.src && img.src !== img.dataset.src) {
             img.src = img.dataset.src;
             return;
         }
 
-        // 最终兜底：使用本地 Coverloaderror 图
+        // 鏈€缁堝厹搴曪細浣跨敤鏈湴 Coverloaderror 鍥?
         img.src = FALLBACK_SRC;
     }
 
-    // 捕获阶段监听所有 IMG 的 error 事件，避免逐个绑
+    // 鎹曡幏闃舵鐩戝惉鎵€鏈?IMG 鐨?error 浜嬩欢锛岄伩鍏嶉€愪釜缁?
     document.addEventListener('error', onError, true);
 }
 
 /**
- * 首页大图懒加载（canvas 版）：
- * 使用隐藏的 Image 预加载 + canvas 一次性绘制，完全避免“分块/分段”显示，
- * 然后在 canvas 上做从模糊到清晰的线性过渡。
+ * 棣栭〉澶у浘鎳掑姞杞斤紙canvas 鐗堬級锛?
+ * 浣跨敤闅愯棌鐨?Image 棰勫姞杞?+ canvas 涓€娆℃€х粯鍒讹紝瀹屽叏閬垮厤鈥滃垎鍧?鍒嗘鈥濇樉绀猴紝
+ * 鐒跺悗鍦?canvas 涓婂仛浠庢ā绯婂埌娓呮櫚鐨勭嚎鎬ц繃娓°€?
  */
 function initHeaderBannerLazyLoad() {
     const banner = document.querySelector('.header-background[data-bg]');
@@ -643,7 +859,7 @@ function initHeaderBannerLazyLoad() {
     const url = banner.getAttribute('data-bg');
     if (!url) return;
 
-    // 创建 canvas，用来承载最终画面
+    // 鍒涘缓 canvas锛岀敤鏉ユ壙杞芥渶缁堢敾闈?
     let canvas = banner.querySelector('.header-image-canvas');
     if (!canvas) {
         canvas = document.createElement('canvas');
@@ -670,7 +886,7 @@ function initHeaderBannerLazyLoad() {
         try {
             drawCoverImage(loadedImg);
         } catch (e) {
-            // 绘制异常时保持背景色，避免报错打断后续逻辑
+            // 缁樺埗寮傚父鏃朵繚鎸佽儗鏅壊锛岄伩鍏嶆姤閿欐墦鏂悗缁€昏緫
         }
 
         banner.removeAttribute('data-bg');
@@ -678,12 +894,12 @@ function initHeaderBannerLazyLoad() {
         banner.__bgLoading = false;
         banner.__pendingBg = false;
 
-        // 图片已经绘制到 canvas 后，再触发从高斯模糊到清晰的线性过渡
+        // 鍥剧墖宸茬粡缁樺埗鍒?canvas 鍚庯紝鍐嶈Е鍙戜粠楂樻柉妯＄硦鍒版竻鏅扮殑绾挎€ц繃娓?
         requestAnimationFrame(function () {
             canvas.classList.add('header-image-canvas-loaded');
         });
 
-        // 图片加载完成后，监听窗口尺寸变化，按 cover 规则重新绘制一次
+        // 鍥剧墖鍔犺浇瀹屾垚鍚庯紝鐩戝惉绐楀彛灏哄鍙樺寲锛屾寜 cover 瑙勫垯閲嶆柊缁樺埗涓€娆?
         if (!banner.__headerCanvasResizeBound) {
             banner.__headerCanvasResizeBound = true;
             let resizeTimer = null;
@@ -708,7 +924,7 @@ function initHeaderBannerLazyLoad() {
         canvas.width = targetWidth;
         canvas.height = targetHeight;
 
-        // 让 CSS 尺寸保持与容器一致，避免高 DPI 下的拉伸模糊
+        // 璁?CSS 灏哄淇濇寔涓庡鍣ㄤ竴鑷达紝閬垮厤楂?DPI 涓嬬殑鎷変几妯＄硦
         canvas.style.width = rect.width + 'px';
         canvas.style.height = rect.height + 'px';
 
@@ -717,11 +933,11 @@ function initHeaderBannerLazyLoad() {
 
         let drawWidth, drawHeight;
         if (imgRatio > targetRatio) {
-            // 图片更宽，以高度为基准裁剪
+            // 鍥剧墖鏇村锛屼互楂樺害涓哄熀鍑嗚鍓?
             drawHeight = targetHeight;
             drawWidth = drawHeight * imgRatio;
         } else {
-            // 图片更窄，以宽度为基准裁剪
+            // 鍥剧墖鏇寸獎锛屼互瀹藉害涓哄熀鍑嗚鍓?
             drawWidth = targetWidth;
             drawHeight = drawWidth / imgRatio;
         }
@@ -733,7 +949,7 @@ function initHeaderBannerLazyLoad() {
         ctx.drawImage(img, dx, dy, drawWidth, drawHeight);
     }
 
-    // 直接通过 Image 加载：作为 fetch 失败时的兜底方案
+    // 鐩存帴閫氳繃 Image 鍔犺浇锛氫綔涓?fetch 澶辫触鏃剁殑鍏滃簳鏂规
     function startLoad() {
         if (banner.__bgLoaded || banner.__bgLoading) return;
 
@@ -747,7 +963,7 @@ function initHeaderBannerLazyLoad() {
         };
 
         loaderImg.onerror = function () {
-            // 出错情况下不反复重试，保留纯黑背景，避免影响其他逻辑
+            // 鍑洪敊鎯呭喌涓嬩笉鍙嶅閲嶈瘯锛屼繚鐣欑函榛戣儗鏅紝閬垮厤褰卞搷鍏朵粬閫昏緫
             banner.__bgLoading = false;
             banner.__bgLoaded = true;
             banner.__pendingBg = false;
@@ -757,12 +973,12 @@ function initHeaderBannerLazyLoad() {
         loaderImg.src = url;
     }
 
-    // 使用 fetch 提前请求大图数据，避免阻塞 window.load，
-    // 然后在内存中解码并一次性绘制到 canvas。
+    // 浣跨敤 fetch 鎻愬墠璇锋眰澶у浘鏁版嵁锛岄伩鍏嶉樆濉?window.load锛?
+    // 鐒跺悗鍦ㄥ唴瀛樹腑瑙ｇ爜骞朵竴娆℃€х粯鍒跺埌 canvas銆?
     function startFetch() {
         if (banner.__bgLoaded || banner.__bgLoading) return;
 
-        // 浏览器不支持 fetch 等特性时，退回到直接 Image 加载
+        // 娴忚鍣ㄤ笉鏀寔 fetch 绛夌壒鎬ф椂锛岄€€鍥炲埌鐩存帴 Image 鍔犺浇
         if (typeof window.fetch !== 'function' || typeof window.Blob === 'undefined') {
             startLoad();
             return;
@@ -789,7 +1005,7 @@ function initHeaderBannerLazyLoad() {
 
                 img.onerror = function () {
                     URL.revokeObjectURL(objectUrl);
-                    // fetch 成功但解码失败时，退回到直接 Image 加载
+                    // fetch 鎴愬姛浣嗚В鐮佸け璐ユ椂锛岄€€鍥炲埌鐩存帴 Image 鍔犺浇
                     banner.__bgLoading = false;
                     banner.__bgLoaded = false;
                     startLoad();
@@ -798,30 +1014,32 @@ function initHeaderBannerLazyLoad() {
                 img.src = objectUrl;
             })
             .catch(function () {
-                // fetch 失败时退回到直接 Image 加载
+                // fetch 澶辫触鏃堕€€鍥炲埌鐩存帴 Image 鍔犺浇
                 banner.__bgLoading = false;
                 banner.__bgLoaded = false;
                 startLoad();
             });
     }
 
-    // 页面脚本初始化后就立即开始通过 fetch 后台加载大图，
-    // 不依赖 window.load，也不会阻塞加载动画的结束。
+    // 椤甸潰鑴氭湰鍒濆鍖栧悗灏辩珛鍗冲紑濮嬮€氳繃 fetch 鍚庡彴鍔犺浇澶у浘锛?
+    // 涓嶄緷璧?window.load锛屼篃涓嶄細闃诲鍔犺浇鍔ㄧ敾鐨勭粨鏉熴€?
     startFetch();
 }
 
 /**
- * 恋爱天数计数动效
+ * 鎭嬬埍澶╂暟璁℃暟鍔ㄦ晥
  */
 function initLoveCounter() {
     const counter = document.querySelector('.counter-number');
     if (!counter) return;
+    if (counter.__loveCounterReady) return;
+    counter.__loveCounterReady = true;
 
     const target = parseInt(counter.dataset.target || counter.textContent, 10);
     if (!target || isNaN(target)) return;
 
     let start = 0;
-    const duration = 1600; // 动画总时长（ms）
+    const duration = 1600; // 鍔ㄧ敾鎬绘椂闀匡紙ms锛?
     const startTime = performance.now();
 
     function update(now) {
@@ -836,18 +1054,20 @@ function initLoveCounter() {
         }
     }
 
-    // 轻微延迟，让布局先稳定
+    // 杞诲井寤惰繜锛岃甯冨眬鍏堢ǔ瀹?
     setTimeout(() => requestAnimationFrame(update), 300);
 }
 
 /**
- * 统计卡片数字与进度条动效
+ * 缁熻鍗＄墖鏁板瓧涓庤繘搴︽潯鍔ㄦ晥
  */
 function initStatCounters() {
     const numbers = document.querySelectorAll('.stat-number');
     if (!numbers.length) return;
 
     numbers.forEach((el) => {
+        if (el.__statCounterReady) return;
+        el.__statCounterReady = true;
         const target = parseInt(el.dataset.target || el.textContent, 10);
         if (!target || isNaN(target)) return;
 
@@ -877,7 +1097,7 @@ function initStatCounters() {
 }
 
 /**
- * 显示提示消息
+ * 鏄剧ず鎻愮ず娑堟伅
  */
 function showToast(message, type = 'info') {
     const toast = document.createElement('div');
@@ -905,7 +1125,7 @@ function showToast(message, type = 'info') {
 }
 
 /**
- * 格式化日期
+ * 鏍煎紡鍖栨棩鏈?
  */
 function formatDate(dateString) {
     const date = new Date(dateString);
@@ -917,17 +1137,17 @@ function formatDate(dateString) {
     const days = Math.floor(diff / 86400000);
 
     if (minutes < 1) return '刚刚';
-    if (minutes < 60) return `${minutes}分钟前`;
-    if (hours < 24) return `${hours}小时前`;
+    if (minutes < 60) return minutes + '\u5206\u949f\u524d';
+    if (hours < 24) return hours + '\u5c0f\u65f6\u524d';
     if (days < 30) return `${days}天前`;
 
     return date.toLocaleDateString('zh-CN');
 }
 
-// 添加动画样式
+// 娣诲姞鍔ㄧ敾鏍峰紡
 const style = document.createElement('style');
 style.textContent = `
-    /* Toast 动画 */
+    /* Toast 鍔ㄧ敾 */
     @keyframes slideIn {
         from {
             transform: translateX(400px);
@@ -950,7 +1170,7 @@ style.textContent = `
         }
     }
 
-    /* 漂浮爱心动画 */
+    /* 婕傛诞鐖卞績鍔ㄧ敾 */
     .floating-heart {
         position: fixed;
         bottom: -40px;
@@ -978,7 +1198,7 @@ style.textContent = `
         }
     }
 
-    /* 页面加载动画：三环旋转加载器 */
+    /* 椤甸潰鍔犺浇鍔ㄧ敾锛氫笁鐜棆杞姞杞藉櫒 */
     .page-loader {
         position: fixed;
         top: 0;
@@ -1017,7 +1237,7 @@ style.textContent = `
         50% { opacity: 1; transform: translateY(-1px); }
     }
 
-    /* triple-spinner 样式（基于示例样式，改为浅色主题） */
+    /* triple-spinner 鏍峰紡锛堝熀浜庣ず渚嬫牱寮忥紝鏀逛负娴呰壊涓婚锛?*/
     .triple-spinner {
         display: block;
         position: relative;
@@ -1059,12 +1279,12 @@ style.textContent = `
         to { transform: rotate(360deg); }
     }
 
-    /* 卡片动画基础 */
+    /* 鍗＄墖鍔ㄧ敾鍩虹 */
     .animate-ready {
         opacity: 0;
     }
 
-    /* 淡入上滑 - 使用GPU加速（放慢节奏） */
+    /* 娣″叆涓婃粦 - 浣跨敤GPU鍔犻€燂紙鏀炬參鑺傚锛?*/
     .animate-ready.animate-fadeInUp {
         transform: translate3d(0, 40px, 0);
     }
@@ -1077,7 +1297,7 @@ style.textContent = `
         transition: none;
     }
 
-    /* 相册卡片特殊优化 - 使用简单淡入，避免偶发动画失效 */
+    /* 鐩稿唽鍗＄墖鐗规畩浼樺寲 - 浣跨敤绠€鍗曟贰鍏ワ紝閬垮厤鍋跺彂鍔ㄧ敾澶辨晥 */
     .albums-masonry .album-card.animate-ready {
         opacity: 0;
         transform: translate3d(0, 0, 0);
@@ -1089,12 +1309,12 @@ style.textContent = `
         transform: translate3d(0, 0, 0);
     }
 
-    /* 确保相册卡片的hover transition始终生效，与文章卡片保持一致 */
+    /* 纭繚鐩稿唽鍗＄墖鐨刪over transition濮嬬粓鐢熸晥锛屼笌鏂囩珷鍗＄墖淇濇寔涓€鑷?*/
     .album-card {
         transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) !important, box-shadow 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) !important, border-color 0.4s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
     }
 
-    /* 淡入下滑 */
+    /* 娣″叆涓嬫粦 */
     .animate-ready.animate-fadeInDown {
         transform: translateY(-30px);
     }
@@ -1104,7 +1324,7 @@ style.textContent = `
         animation: fadeInDown 1.1s cubic-bezier(0.4, 0, 0.2, 1) forwards;
     }
 
-    /* 淡入左滑 */
+    /* 娣″叆宸︽粦 */
     .animate-ready.animate-fadeInLeft {
         transform: translateX(-30px);
     }
@@ -1114,7 +1334,7 @@ style.textContent = `
         animation: fadeInLeft 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
     }
 
-    /* 淡入右滑 */
+    /* 娣″叆鍙虫粦 */
     .animate-ready.animate-fadeInRight {
         transform: translateX(30px);
     }
@@ -1124,7 +1344,7 @@ style.textContent = `
         animation: fadeInRight 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
     }
 
-    /* Y轴翻转（上下翻转） */
+    /* Y杞寸炕杞紙涓婁笅缈昏浆锛?*/
     .animate-ready.animate-flipInY {
         transform: perspective(1000px) rotateY(90deg);
         opacity: 0;
@@ -1136,7 +1356,7 @@ style.textContent = `
     }
 
 
-    /* 缩放进入 */
+    /* 缂╂斁杩涘叆 */
     .animate-ready.animate-zoomIn {
         transform: scale(0.5);
     }
@@ -1145,7 +1365,7 @@ style.textContent = `
         animation: zoomIn 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
     }
 
-    /* 缩放进入（另一种） */
+    /* 缂╂斁杩涘叆锛堝彟涓€绉嶏級 */
     .animate-ready.animate-scaleIn {
         transform: scale(0.8);
     }
@@ -1154,7 +1374,7 @@ style.textContent = `
         animation: scaleIn 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
     }
 
-    /* 上滑进入 */
+    /* 涓婃粦杩涘叆 */
     .animate-ready.animate-slideInUp {
         transform: translateY(50px);
     }
@@ -1163,7 +1383,7 @@ style.textContent = `
         animation: slideInUp 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
     }
 
-    /* 下滑进入 */
+    /* 涓嬫粦杩涘叆 */
     .animate-ready.animate-slideInDown {
         transform: translateY(-50px);
     }
@@ -1172,7 +1392,7 @@ style.textContent = `
         animation: slideInDown 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
     }
 
-    /* 左滑进入 */
+    /* 宸︽粦杩涘叆 */
     .animate-ready.animate-slideInLeft {
         transform: translateX(-50px);
     }
@@ -1181,7 +1401,7 @@ style.textContent = `
         animation: slideInLeft 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards;
     }
 
-    /* 右滑进入 */
+    /* 鍙虫粦杩涘叆 */
     .animate-ready.animate-slideInRight {
         transform: translateX(50px);
     }
@@ -1191,9 +1411,9 @@ style.textContent = `
     }
 
 
-    /* 图片加载动画：仅作用于懒加载图片，避免影响其他普通图片
-       占位图和真实图片共用同一个 <img>，进入懒加载阶段时不再把图片隐藏，
-       而是通过轻微模糊 + 透明度淡入控制过渡时长 */
+    /* 鍥剧墖鍔犺浇鍔ㄧ敾锛氫粎浣滅敤浜庢噿鍔犺浇鍥剧墖锛岄伩鍏嶅奖鍝嶅叾浠栨櫘閫氬浘鐗?
+       鍗犱綅鍥惧拰鐪熷疄鍥剧墖鍏辩敤鍚屼竴涓?<img>锛岃繘鍏ユ噿鍔犺浇闃舵鏃朵笉鍐嶆妸鍥剧墖闅愯棌锛?
+       鑰屾槸閫氳繃杞诲井妯＄硦 + 閫忔槑搴︽贰鍏ユ帶鍒惰繃娓℃椂闀?*/
     img.lazy-image {
         opacity: 0.6;
         filter: blur(6px);
@@ -1204,14 +1424,14 @@ style.textContent = `
             transform 0.4s ease;
     }
 
-    /* 懒加载图片加载完成：从轻微模糊逐渐变清晰并缩回 */
+    /* 鎳掑姞杞藉浘鐗囧姞杞藉畬鎴愶細浠庤交寰ā绯婇€愭笎鍙樻竻鏅板苟缂╁洖 */
     img.lazy-image.image-loaded {
         opacity: 1;
         filter: blur(0);
         transform: scale(1);
     }
 
-    /* 按钮波纹效果 */
+    /* 鎸夐挳娉㈢汗鏁堟灉 */
     .ripple-effect {
         position: absolute;
         border-radius: 50%;
@@ -1228,7 +1448,7 @@ style.textContent = `
         }
     }
 
-    /* 基础动画关键帧 */
+    /* 鍩虹鍔ㄧ敾鍏抽敭甯?*/
     @keyframes fadeInUp {
         from {
             opacity: 0;
@@ -1274,7 +1494,7 @@ style.textContent = `
     }
 
 
-    /* 缩放进入 - 更自然，使用GPU加速 */
+    /* 缂╂斁杩涘叆 - 鏇磋嚜鐒讹紝浣跨敤GPU鍔犻€?*/
     @keyframes zoomIn {
         from {
             opacity: 0;
@@ -1297,7 +1517,7 @@ style.textContent = `
         }
     }
 
-    /* 滑入动画 */
+    /* 婊戝叆鍔ㄧ敾 */
     @keyframes slideInUp {
         from {
             opacity: 0;
@@ -1342,7 +1562,7 @@ style.textContent = `
         }
     }
 
-    /* Y轴翻转动画（上下翻转） */
+    /* Y杞寸炕杞姩鐢伙紙涓婁笅缈昏浆锛?*/
     @keyframes flipInY {
         from {
             opacity: 0;
@@ -1355,7 +1575,7 @@ style.textContent = `
     }
 
 
-    /* 过渡动画增强 */
+    /* 杩囨浮鍔ㄧ敾澧炲己 */
     .glass-card:not(.home-message-card):not(.message-item),
     .article-card-large {
         transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -1369,13 +1589,13 @@ style.textContent = `
         overflow: hidden;
     }
 
-    /* 悬停效果增强 */
+    /* 鎮仠鏁堟灉澧炲己 */
     .glass-card:not(.home-message-card):not(.message-item):hover,
     .article-card-large:hover {
         box-shadow: 0 12px 40px rgba(255, 138, 181, 0.2);
     }
 
-    /* 加载状态 */
+    /* 鍔犺浇鐘舵€?*/
     .btn.loading {
         pointer-events: none;
         opacity: 0.7;
@@ -1402,60 +1622,60 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
-// 初始化全局图片错误兜底
+// 鍒濆鍖栧叏灞€鍥剧墖閿欒鍏滃簳
 document.addEventListener('DOMContentLoaded', function () {
     try {
         initImageErrorFallback();
     } catch (e) {
-        console.warn('初始化图片错误兜底失败:', e);
+        console.warn('初始化图片错误兜底失败', e);
     }
 });
 
 /**
- * 桌面端背景漂浮爱心 - 已禁用
+ * 妗岄潰绔儗鏅紓娴埍蹇?- 宸茬鐢?
  */
 function initFloatingHearts() {
-    // 已禁用漂浮爱心动画
+    // 宸茬鐢ㄦ紓娴埍蹇冨姩鐢?
     return;
 }
 
 /**
- * 初始化瀑布流布局 - 使用JavaScript绝对定位，支持多个容器
+ * 鍒濆鍖栫€戝竷娴佸竷灞€ - 浣跨敤JavaScript缁濆瀹氫綅锛屾敮鎸佸涓鍣?
  */
 function initMasonryLayout() {
-    // 相册详情页图片瀑布流
+    // 鐩稿唽璇︽儏椤靛浘鐗囩€戝竷娴?
     initMasonryForContainer('.album-photo-wall', '.album-photo-item', 24);
-    // 相册卡片 Masonry：增加垂直间距，避免上下两行贴太近
+    // 鐩稿唽鍗＄墖 Masonry锛氬鍔犲瀭鐩撮棿璺濓紝閬垮厤涓婁笅涓よ璐村お杩?
     initMasonryForContainer('.albums-masonry', '.album-card');
-    // 处理首页留言卡片（使用与留言墙相同的淡入动画，但保持原有栅格布局）
+    // 澶勭悊棣栭〉鐣欒█鍗＄墖锛堜娇鐢ㄤ笌鐣欒█澧欑浉鍚岀殑娣″叆鍔ㄧ敾锛屼絾淇濇寔鍘熸湁鏍呮牸甯冨眬锛?
     initMasonryForContainer('.home-messages-masonry', '.message-card');
-    // 处理留言墙页面的留言卡片
+    // 澶勭悊鐣欒█澧欓〉闈㈢殑鐣欒█鍗＄墖
     initMasonryForContainer('.messages-masonry', '.message-item');
 }
 
 /**
- * 为指定容器初始化瀑布流布局
+ * 涓烘寚瀹氬鍣ㄥ垵濮嬪寲鐎戝竷娴佸竷灞€
  * @param {string} containerSelector
  * @param {string} cardSelector
- * @param {number} [verticalGap] 可选：垂直间距（px），不传则和水平间距相同
+ * @param {number} [verticalGap] 鍙€夛細鍨傜洿闂磋窛锛坧x锛夛紝涓嶄紶鍒欏拰姘村钩闂磋窛鐩稿悓
  */
 function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
     const masonryContainer = document.querySelector(containerSelector);
     if (!masonryContainer) return;
 
-    // 移除冲突的类
+    // 绉婚櫎鍐茬獊鐨勭被
     if (containerSelector === '.albums-masonry') {
         masonryContainer.classList.remove('albums-grid');
     }
 
-    // 设置容器为相对定位
+    // 璁剧疆瀹瑰櫒涓虹浉瀵瑰畾浣?
     masonryContainer.style.position = 'relative';
     masonryContainer.style.width = '100%';
 
     const cards = Array.from(masonryContainer.querySelectorAll(cardSelector));
     if (cards.length === 0) return;
 
-    // 为卡片添加动画类
+    // 涓哄崱鐗囨坊鍔犲姩鐢荤被
     cards.forEach(card => {
         if (!card.classList.contains('animate-ready')) {
             card.classList.add('animate-ready');
@@ -1464,17 +1684,17 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
 
     function layoutMasonry() {
         const containerWidth = masonryContainer.offsetWidth;
-        let gapH = 32; // 默认水平间距（px）
-        // 相册详情页：稍微缩小水平间距，让图片更大、更紧凑
+        let gapH = 32; // 榛樿姘村钩闂磋窛锛坧x锛?
+        // 鐩稿唽璇︽儏椤碉細绋嶅井缂╁皬姘村钩闂磋窛锛岃鍥剧墖鏇村ぇ銆佹洿绱у噾
         if (containerSelector === '.album-photo-wall') {
             gapH = 24;
         }
-        const gapV = typeof verticalGap === 'number' ? verticalGap : gapH; // 垂直间距（px）
+    const gapV = typeof verticalGap === 'number' ? verticalGap : gapH; // 垂直间距（px）
         let columnCount;
 
-        // 根据屏幕宽度确定列数
+        // 鏍规嵁灞忓箷瀹藉害纭畾鍒楁暟
         if (containerSelector === '.album-photo-wall') {
-            // 相册详情页：大屏 3 列，中屏 2 列，小屏 1 列
+            // 鐩稿唽璇︽儏椤碉細澶у睆 3 鍒楋紝涓睆 2 鍒楋紝灏忓睆 1 鍒?
             if (window.innerWidth >= 1200) {
                 columnCount = 3;
             } else if (window.innerWidth >= 768) {
@@ -1495,38 +1715,38 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
         const columnWidth = (containerWidth - (gapH * (columnCount - 1))) / columnCount;
         const columns = Array(columnCount).fill(0);
 
-        // 使用requestAnimationFrame优化性能
+        // 浣跨敤requestAnimationFrame浼樺寲鎬ц兘
         requestAnimationFrame(() => {
             cards.forEach(function(card, index) {
-                // 找到最短的列
+                // 鎵惧埌鏈€鐭殑鍒?
                 const shortestColumnIndex = columns.indexOf(Math.min(...columns));
                 const left = shortestColumnIndex * (columnWidth + gapH);
                 const top = columns[shortestColumnIndex];
 
-                // 设置卡片位置和宽度
+                // 璁剧疆鍗＄墖浣嶇疆鍜屽搴?
                 card.style.position = 'absolute';
                 card.style.left = left + 'px';
                 card.style.top = top + 'px';
                 card.style.width = columnWidth + 'px';
                 card.style.marginBottom = '0';
 
-                // 更新列高度（使用offsetHeight获取实际高度）
+                // 鏇存柊鍒楅珮搴︼紙浣跨敤offsetHeight鑾峰彇瀹為檯楂樺害锛?
                 columns[shortestColumnIndex] += card.offsetHeight + gapV;
             });
 
-            // 设置容器高度
+            // 璁剧疆瀹瑰櫒楂樺害
             masonryContainer.style.height = Math.max(...columns) + 'px';
         });
     }
 
-    // 等待图片加载并在加载过程中多次重排，避免长图突然出现
+    // 绛夊緟鍥剧墖鍔犺浇骞跺湪鍔犺浇杩囩▼涓娆￠噸鎺掞紝閬垮厤闀垮浘绐佺劧鍑虹幇
     const images = masonryContainer.querySelectorAll('img');
     let layoutScheduled = false;
 
     function scheduleLayout() {
         if (layoutScheduled) return;
         layoutScheduled = true;
-        // 延迟布局，确保DOM已渲染，并将多次触发合并
+        // 寤惰繜甯冨眬锛岀‘淇滵OM宸叉覆鏌擄紝骞跺皢澶氭瑙﹀彂鍚堝苟
         setTimeout(() => {
             layoutMasonry();
             layoutScheduled = false;
@@ -1538,22 +1758,22 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
     } else {
         images.forEach(function(img) {
             if (img.complete && img.naturalWidth !== 0) {
-                // 已加载的图片立即参与首次布局
+                // 宸插姞杞界殑鍥剧墖绔嬪嵆鍙備笌棣栨甯冨眬
                 scheduleLayout();
             } else {
                 img.addEventListener('load', scheduleLayout);
                 img.addEventListener('error', scheduleLayout);
             }
         });
-        // 初始也安排一次布局，以便先渲染文字等内容
+        // 鍒濆涔熷畨鎺掍竴娆″竷灞€锛屼互渚垮厛娓叉煋鏂囧瓧绛夊唴瀹?
         scheduleLayout();
     }
 
-    // 相册详情页瀑布流：监听懒加载完成后派发的事件，重新布局，避免懒加载后高度变化导致的重叠
+    // 鐩稿唽璇︽儏椤电€戝竷娴侊細鐩戝惉鎳掑姞杞藉畬鎴愬悗娲惧彂鐨勪簨浠讹紝閲嶆柊甯冨眬锛岄伩鍏嶆噿鍔犺浇鍚庨珮搴﹀彉鍖栧鑷寸殑閲嶅彔
     if (containerSelector === '.album-photo-wall') {
         document.addEventListener('albumPhotoLoaded', scheduleLayout);
 
-        // 额外保险：在用户快速滚动时也触发布局重排，避免极端情况下出现短暂的重叠
+        // 棰濆淇濋櫓锛氬湪鐢ㄦ埛蹇€熸粴鍔ㄦ椂涔熻Е鍙戝竷灞€閲嶆帓锛岄伩鍏嶆瀬绔儏鍐典笅鍑虹幇鐭殏鐨勯噸鍙?
         let scrollTimer = null;
         window.addEventListener('scroll', function () {
             if (scrollTimer) return;
@@ -1564,14 +1784,14 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
         });
     }
 
-    // 布局完成后触发卡片动画
+    // 甯冨眬瀹屾垚鍚庤Е鍙戝崱鐗囧姩鐢?
     function triggerAnimations() {
         setTimeout(() => {
             const containerCards = Array.from(
                 masonryContainer.querySelectorAll(cardSelector + '.animate-ready:not(.animate-in)')
             );
 
-            // 为留言卡片打乱一个播放顺序，制造更自然的不规则进入效果
+            // 涓虹暀瑷€鍗＄墖鎵撲贡涓€涓挱鏀鹃『搴忥紝鍒堕€犳洿鑷劧鐨勪笉瑙勫垯杩涘叆鏁堟灉
             const shuffledIndexes = containerCards.map((_, i) => i);
             for (let i = shuffledIndexes.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
@@ -1579,21 +1799,21 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
             }
 
             containerCards.forEach((card, index) => {
-                // 判断是否为留言卡片（首页或留言墙页面）
+                // 鍒ゆ柇鏄惁涓虹暀瑷€鍗＄墖锛堥椤垫垨鐣欒█澧欓〉闈級
                 const isMessageCard = card.classList.contains('home-message-card') ||
                                      card.classList.contains('message-item') ||
                                      card.closest('.home-messages-masonry') ||
                                      card.closest('.messages-masonry');
 
                 if (isMessageCard) {
-                    // 留言卡片：只做透明度淡入，避免与 hover 位移动画叠加
+                    // 鐣欒█鍗＄墖锛氬彧鍋氶€忔槑搴︽贰鍏ワ紝閬垮厤涓?hover 浣嶇Щ鍔ㄧ敾鍙犲姞
                     card.style.opacity = '0';
                     card.style.transition = 'opacity 0.6s cubic-bezier(0.34, 1.56, 0.64, 1)';
 
-                    // 基础延迟按打乱后的顺序来，追加少量随机抖动，让出现节奏更自然
+                    // 鍩虹寤惰繜鎸夋墦涔卞悗鐨勯『搴忔潵锛岃拷鍔犲皯閲忛殢鏈烘姈鍔紝璁╁嚭鐜拌妭濂忔洿鑷劧
                     const sequenceIndex = shuffledIndexes[index];
                     const baseDelay = sequenceIndex * 80;
-                    const jitter = Math.random() * 70; // 0-70ms 轻微抖动
+                    const jitter = Math.random() * 70; // 0-70ms 杞诲井鎶栧姩
                     const delay = baseDelay + jitter;
 
                     setTimeout(() => {
@@ -1608,7 +1828,7 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
                         });
                     }, delay);
                 } else {
-                    // 相册卡片：简化为淡入
+                    // 鐩稿唽鍗＄墖锛氱畝鍖栦负娣″叆
                     card.style.opacity = '0';
                     card.style.transition = 'opacity 0.4s ease-out';
 
@@ -1627,7 +1847,7 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
         }, 200);
     }
 
-    // 包裹layoutMasonry函数，在布局完成后触发动画
+    // 鍖呰９layoutMasonry鍑芥暟锛屽湪甯冨眬瀹屾垚鍚庤Е鍙戝姩鐢?
     const originalLayoutMasonry = layoutMasonry;
 
     const useScrollTriggeredAnimation =
@@ -1636,7 +1856,7 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
         containerSelector === '.messages-masonry';
 
     if (useScrollTriggeredAnimation) {
-        // 相册 & 留言瀑布流：优先做静默布局，等对应区域进入视口后再触发一次淡入动画
+        // 鐩稿唽 & 鐣欒█鐎戝竷娴侊細浼樺厛鍋氶潤榛樺竷灞€锛岀瓑瀵瑰簲鍖哄煙杩涘叆瑙嗗彛鍚庡啀瑙﹀彂涓€娆℃贰鍏ュ姩鐢?
         layoutMasonry = function() {
             originalLayoutMasonry();
         };
@@ -1656,21 +1876,21 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
 
             sectionObserver.observe(masonryContainer);
         } else {
-            // 兼容不支持 IntersectionObserver 的环境：保持原有立即动画行为
+            // 鍏煎涓嶆敮鎸?IntersectionObserver 鐨勭幆澧冿細淇濇寔鍘熸湁绔嬪嵆鍔ㄧ敾琛屼负
             layoutMasonry = function() {
                 originalLayoutMasonry();
                 setTimeout(triggerAnimations, 300);
             };
         }
     } else {
-        // 其他瀑布流容器：保持原有布局完成后立即触发动画
+        // 鍏朵粬鐎戝竷娴佸鍣細淇濇寔鍘熸湁甯冨眬瀹屾垚鍚庣珛鍗宠Е鍙戝姩鐢?
         layoutMasonry = function() {
             originalLayoutMasonry();
             setTimeout(triggerAnimations, 300);
         };
     }
 
-    // 监听窗口大小变化
+    // 鐩戝惉绐楀彛澶у皬鍙樺寲
     let resizeTimer;
     window.addEventListener('resize', function() {
         clearTimeout(resizeTimer);
@@ -1686,20 +1906,20 @@ function initMasonryForContainer(containerSelector, cardSelector, verticalGap) {
         ro.observe(masonryContainer);
     }
 
-    // 字体加载完成后重新布局，避免自定义字体加载导致卡片高度变化而未重新计算瀑布流位置
+    // 瀛椾綋鍔犺浇瀹屾垚鍚庨噸鏂板竷灞€锛岄伩鍏嶈嚜瀹氫箟瀛椾綋鍔犺浇瀵艰嚧鍗＄墖楂樺害鍙樺寲鑰屾湭閲嶆柊璁＄畻鐎戝竷娴佷綅缃?
     if (document.fonts && document.fonts.ready) {
         document.fonts.ready
             .then(() => {
                 scheduleLayout();
             })
             .catch(() => {
-                // 忽略字体加载错误，避免影响正常布局
+                // 蹇界暐瀛椾綋鍔犺浇閿欒锛岄伩鍏嶅奖鍝嶆甯稿竷灞€
             });
     }
 }
 
 /**
- * 根据屏幕宽度获取列数
+ * 鏍规嵁灞忓箷瀹藉害鑾峰彇鍒楁暟
  */
 function getColumnCount() {
     const width = window.innerWidth;
@@ -1709,12 +1929,14 @@ function getColumnCount() {
 }
 
 /**
- * 初始化用户交互动画
+ * 鍒濆鍖栫敤鎴蜂氦浜掑姩鐢?
  */
 function initInteractiveAnimations() {
-    // 按钮点击波纹效果 - 优化版
+    // 鎸夐挳鐐瑰嚮娉㈢汗鏁堟灉 - 浼樺寲鐗?
     const buttons = document.querySelectorAll('.btn, .btn-view, .section-view-btn, .page-link');
     buttons.forEach(btn => {
+        if (btn.__interactiveRippleReady) return;
+        btn.__interactiveRippleReady = true;
         btn.addEventListener('click', function(e) {
             const ripple = document.createElement('span');
             ripple.className = 'ripple-effect';
@@ -1734,7 +1956,7 @@ function initInteractiveAnimations() {
             btn.style.overflow = 'hidden';
             btn.appendChild(ripple);
 
-            // 使用requestAnimationFrame优化
+            // 浣跨敤requestAnimationFrame浼樺寲
             requestAnimationFrame(() => {
                 ripple.classList.add('ripple-active');
             });
@@ -1746,29 +1968,31 @@ function initInteractiveAnimations() {
         });
     });
 
-    // 卡片悬停效果增强 - 更流畅的动画
-    // 排除文章详情页的内容区域、留言区域和后台页面
+    // 鍗＄墖鎮仠鏁堟灉澧炲己 - 鏇存祦鐣呯殑鍔ㄧ敾
+    // 鎺掗櫎鏂囩珷璇︽儏椤电殑鍐呭鍖哄煙銆佺暀瑷€鍖哄煙鍜屽悗鍙伴〉闈?
     const cards = document.querySelectorAll('.glass-card, .article-card-large, .album-card, .event-card');
     cards.forEach(card => {
-        // 排除导航按钮（使用CSS动画）
+        if (card.__interactiveHoverReady) return;
+        card.__interactiveHoverReady = true;
+        // 鎺掗櫎瀵艰埅鎸夐挳锛堜娇鐢–SS鍔ㄧ敾锛?
         if (card.classList.contains('nav-button') ||
             card.closest('.nav-buttons')) {
             return;
         }
 
-        // 排除相册卡片（使用CSS动画，避免冲突）
+        // 鎺掗櫎鐩稿唽鍗＄墖锛堜娇鐢–SS鍔ㄧ敾锛岄伩鍏嶅啿绐侊級
         if (card.classList.contains('album-card')) {
             return;
         }
 
-        // 排除后台页面
+        // 鎺掗櫎鍚庡彴椤甸潰
         if (document.body.classList.contains('admin-body') ||
             card.closest('.admin-body') ||
             card.closest('.admin-layout')) {
             return;
         }
 
-        // 排除文章详情页的所有元素（包括所有子元素）
+        // 鎺掗櫎鏂囩珷璇︽儏椤电殑鎵€鏈夊厓绱狅紙鍖呮嫭鎵€鏈夊瓙鍏冪礌锛?
         if (card.classList.contains('article-detail') ||
             card.classList.contains('comments-section') ||
             card.classList.contains('article-detail-content') ||
@@ -1785,7 +2009,7 @@ function initInteractiveAnimations() {
             return;
         }
 
-        // 排除留言墙页面的元素和首页留言卡片
+        // 鎺掗櫎鐣欒█澧欓〉闈㈢殑鍏冪礌鍜岄椤电暀瑷€鍗＄墖
         if (card.classList.contains('message-form') ||
             card.classList.contains('message-item') ||
             card.classList.contains('home-message-card') ||
@@ -1797,7 +2021,7 @@ function initInteractiveAnimations() {
             return;
         }
 
-        // 使用更优雅的缓动函数
+        // 浣跨敤鏇翠紭闆呯殑缂撳姩鍑芥暟
         if (!card.style.transition) {
             card.style.transition = 'transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)';
         }
@@ -1816,9 +2040,11 @@ function initInteractiveAnimations() {
         });
     });
 
-    // 图片加载动画 - 优化版
+    // 鍥剧墖鍔犺浇鍔ㄧ敾 - 浼樺寲鐗?
     const images = document.querySelectorAll('img:not([data-no-animate])');
     images.forEach(img => {
+        if (img.__interactiveImageReady) return;
+        img.__interactiveImageReady = true;
         img.style.opacity = '0';
         img.style.transition = 'opacity 0.5s cubic-bezier(0.4, 0, 0.2, 1)';
 
@@ -1840,7 +2066,7 @@ function initInteractiveAnimations() {
         }
     });
 
-    // 链接悬停效果
+    // 閾炬帴鎮仠鏁堟灉
     const links = document.querySelectorAll('a:not(.btn):not(.btn-view)');
     links.forEach(link => {
         link.style.transition = 'color 0.3s cubic-bezier(0.4, 0, 0.2, 1)';
@@ -1848,7 +2074,7 @@ function initInteractiveAnimations() {
 }
 
 /**
- * 首页区块滑入动画 - 区块简单进入，卡片独立动画
+ * 棣栭〉鍖哄潡婊戝叆鍔ㄧ敾 - 鍖哄潡绠€鍗曡繘鍏ワ紝鍗＄墖鐙珛鍔ㄧ敾
  */
 function initHomeSectionAnimations() {
     const sections = document.querySelectorAll('.love-day-section, .content-section, .albums-section');
@@ -1858,12 +2084,12 @@ function initHomeSectionAnimations() {
             if (entry.isIntersecting) {
                 const section = entry.target;
 
-                // 区块本身使用简单的淡入动画，不夸张
+                // 鍖哄潡鏈韩浣跨敤绠€鍗曠殑娣″叆鍔ㄧ敾锛屼笉澶稿紶
                 section.style.animation = `fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both`;
                 section.style.opacity = '1';
 
-                // 区块内的卡片会通过 initAnimations 独立动画
-                // 这里只需要让区块可见即可
+                // 鍖哄潡鍐呯殑鍗＄墖浼氶€氳繃 initAnimations 鐙珛鍔ㄧ敾
+                // 杩欓噷鍙渶瑕佽鍖哄潡鍙鍗冲彲
 
                 sectionObserver.unobserve(section);
             }
@@ -1880,10 +2106,10 @@ function initHomeSectionAnimations() {
 }
 
 /**
- * 通用页面动画初始化 - 适用于所有页面
+ * 閫氱敤椤甸潰鍔ㄧ敾鍒濆鍖?- 閫傜敤浜庢墍鏈夐〉闈?
  */
 function initPageAnimations() {
-    // 页面容器淡入（相册详情页不做整体淡入，避免与图片加载效果叠加）
+    // 椤甸潰瀹瑰櫒娣″叆锛堢浉鍐岃鎯呴〉涓嶅仛鏁翠綋娣″叆锛岄伩鍏嶄笌鍥剧墖鍔犺浇鏁堟灉鍙犲姞锛?
     const isAlbumDetailPage = document.body && document.body.classList.contains('page-album-detail');
     const mainContent = document.querySelector('.page-main, main, .content-section');
     if (mainContent && !isAlbumDetailPage) {
@@ -1897,7 +2123,7 @@ function initPageAnimations() {
         });
     }
 
-    // 表单元素动画
+    // 琛ㄥ崟鍏冪礌鍔ㄧ敾
     const forms = document.querySelectorAll('form');
     forms.forEach((form, index) => {
         form.style.opacity = '0';
@@ -1910,7 +2136,7 @@ function initPageAnimations() {
         }, 100 + index * 100);
     });
 
-    // 输入框聚焦动画
+    // 杈撳叆妗嗚仛鐒﹀姩鐢?
     const inputs = document.querySelectorAll('input, textarea, select');
     inputs.forEach(input => {
         input.style.transition = 'border-color 0.3s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.3s cubic-bezier(0.4, 0, 0.2, 1)';
@@ -1924,11 +2150,11 @@ function initPageAnimations() {
         });
     });
 
-    // 列表项动画
-    // 排除首页动态卡片（.article-card-large），它们由 initAnimations() 单独处理
+    // 鍒楄〃椤瑰姩鐢?
+    // 鎺掗櫎棣栭〉鍔ㄦ€佸崱鐗囷紙.article-card-large锛夛紝瀹冧滑鐢?initAnimations() 鍗曠嫭澶勭悊
     const allListItems = document.querySelectorAll('.article-list-large > div, .events-list > div, .message-list > div, .comment-list > div');
     const listItems = Array.from(allListItems).filter(item => {
-        // 完全排除包含 article-card-large 的容器
+        // 瀹屽叏鎺掗櫎鍖呭惈 article-card-large 鐨勫鍣?
         return !item.querySelector('.article-card-large');
     });
 
@@ -1937,7 +2163,7 @@ function initPageAnimations() {
             entries.forEach((entry, index) => {
                 if (entry.isIntersecting) {
                     const item = entry.target;
-                    // 双重检查：如果包含 article-card-large，跳过
+                    // 鍙岄噸妫€鏌ワ細濡傛灉鍖呭惈 article-card-large锛岃烦杩?
                     if (item.querySelector('.article-card-large')) {
                         listObserver.unobserve(item);
                         return;
@@ -1955,7 +2181,7 @@ function initPageAnimations() {
         });
 
         listItems.forEach((item, index) => {
-            // 再次检查：如果包含 article-card-large，跳过
+            // 鍐嶆妫€鏌ワ細濡傛灉鍖呭惈 article-card-large锛岃烦杩?
             if (item.querySelector('.article-card-large')) {
                 return;
             }
@@ -1966,7 +2192,7 @@ function initPageAnimations() {
         });
     }
 
-    // 分页按钮动画
+    // 鍒嗛〉鎸夐挳鍔ㄧ敾
     const pagination = document.querySelectorAll('.pagination a, .page-link');
     pagination.forEach((link, index) => {
         link.style.transition = 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)';
@@ -1980,7 +2206,7 @@ function initPageAnimations() {
         });
     });
 
-    // 空状态动画
+    // 绌虹姸鎬佸姩鐢?
     const emptyStates = document.querySelectorAll('.empty-state');
     emptyStates.forEach(state => {
         state.style.opacity = '0';
@@ -1993,7 +2219,7 @@ function initPageAnimations() {
         }, 300);
     });
 
-    // 文章详情页动画
+    // 鏂囩珷璇︽儏椤靛姩鐢?
     const articleDetail = document.querySelector('.article-detail');
     if (articleDetail) {
         articleDetail.style.opacity = '0';
@@ -2006,7 +2232,7 @@ function initPageAnimations() {
         }, 100);
     }
 
-    // 图片网格动画
+    // 鍥剧墖缃戞牸鍔ㄧ敾
     const imageGrids = document.querySelectorAll('.album-grid img, .image-grid img');
     imageGrids.forEach((img, index) => {
         img.style.opacity = '0';
@@ -2028,13 +2254,12 @@ function initPageAnimations() {
         }
     });
 
-    // 评论项动画
+    // 评论页动画
     const comments = document.querySelectorAll('.comment-item, .comment');
     comments.forEach((comment, index) => {
         comment.style.opacity = '0';
         comment.style.transform = 'translateX(-20px)';
         comment.style.transition = `opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1) ${index * 0.1}s, transform 0.5s cubic-bezier(0.16, 1, 0.3, 1) ${index * 0.1}s`;
-
         setTimeout(() => {
             comment.style.opacity = '1';
             comment.style.transform = 'translateX(0)';
@@ -2044,12 +2269,10 @@ function initPageAnimations() {
     // 事件卡片动画（events.php页面）
     const eventPills = document.querySelectorAll('.event-pill');
     if (eventPills.length > 0 && !document.querySelector('.love-day-section')) {
-        // 只在events.php页面应用，不在首页
         eventPills.forEach((pill, index) => {
             pill.style.opacity = '0';
             pill.style.transform = 'translateY(30px) rotateX(10deg)';
             pill.style.transition = `opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1) ${index * 0.1}s, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) ${index * 0.1}s`;
-
             setTimeout(() => {
                 pill.style.opacity = '1';
                 pill.style.transform = 'translateY(0) rotateX(0deg)';
@@ -2057,3 +2280,179 @@ function initPageAnimations() {
         });
     }
 }
+function initHeartCursorTrail() {
+    if (!window.matchMedia) {
+        return;
+    }
+
+    if (window.matchMedia('(pointer: coarse)').matches ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        return;
+    }
+
+    const colors = [
+        '#ff1744',
+        '#ff2d95',
+        '#ff4d00',
+        '#ffea00',
+        '#00e676',
+        '#00b0ff',
+        '#7c4dff',
+        '#ff00ff'
+    ];
+    const maxHearts = 96;
+    const particles = [];
+    let lastSpawn = 0;
+    let rafId = null;
+    let lastFrame = performance.now();
+
+    function randomBetween(min, max) {
+        return min + Math.random() * (max - min);
+    }
+
+    function removeParticle(particle) {
+        if (!particle || !particle.el) {
+            return;
+        }
+
+        if (particle.el.parentNode) {
+            particle.el.parentNode.removeChild(particle.el);
+        }
+
+        const index = particles.indexOf(particle);
+        if (index !== -1) {
+            particles.splice(index, 1);
+        }
+    }
+
+    function renderParticle(particle, now, dt) {
+        const age = now - particle.createdAt;
+        const progress = Math.min(age / particle.life, 1);
+        const easeOut = 1 - Math.pow(1 - progress, 3);
+        const fadeIn = Math.min(progress / 0.16, 1);
+        const fadeOut = progress > 0.68 ? 1 - ((progress - 0.68) / 0.32) : 1;
+
+        particle.vx *= Math.pow(0.992, dt / 16.67);
+        particle.vy += particle.gravity * dt;
+        particle.vy *= Math.pow(0.996, dt / 16.67);
+        particle.x += particle.vx * dt;
+        particle.y += particle.vy * dt;
+        particle.rotation += particle.spin * dt;
+
+        const sway = Math.sin(age * particle.swaySpeed + particle.swaySeed) * particle.swaySize * easeOut;
+        const scale = particle.scale * (0.72 + Math.sin(Math.min(progress, 0.65) * Math.PI) * 0.34);
+        const opacity = Math.max(0, fadeIn * fadeOut);
+
+        particle.el.style.opacity = opacity;
+        particle.el.style.transform =
+            'translate(-50%, -50%) translate3d(' +
+            (particle.x + sway).toFixed(2) + 'px, ' +
+            particle.y.toFixed(2) + 'px, 0) ' +
+            'rotate(' + particle.rotation.toFixed(2) + 'deg) ' +
+            'scale(' + scale.toFixed(3) + ')';
+
+        if (progress >= 1) {
+            removeParticle(particle);
+        }
+    }
+
+    function animate(now) {
+        const dt = Math.min(now - lastFrame, 34);
+        lastFrame = now;
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+            renderParticle(particles[i], now, dt);
+        }
+
+        if (particles.length) {
+            rafId = requestAnimationFrame(animate);
+        } else {
+            rafId = null;
+        }
+    }
+
+    function ensureAnimation() {
+        if (!rafId) {
+            lastFrame = performance.now();
+            rafId = requestAnimationFrame(animate);
+        }
+    }
+
+    function createHeart(x, y, burst) {
+        const heart = document.createElement('span');
+        const size = randomBetween(burst ? 18 : 14, burst ? 32 : 26);
+        const angle = randomBetween(Math.PI * 1.08, Math.PI * 1.92);
+        const speed = randomBetween(burst ? 0.16 : 0.08, burst ? 0.32 : 0.2);
+        const particle = {
+            el: heart,
+            x: x,
+            y: y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed - randomBetween(0.03, 0.12),
+            gravity: randomBetween(0.00022, 0.00042),
+            spin: randomBetween(-0.12, 0.12),
+            rotation: randomBetween(-28, 28),
+            scale: randomBetween(0.86, 1.28),
+            swaySeed: randomBetween(0, Math.PI * 2),
+            swaySpeed: randomBetween(0.004, 0.007),
+            swaySize: randomBetween(5, 18),
+            life: randomBetween(burst ? 2100 : 1850, burst ? 3100 : 2700),
+            createdAt: performance.now()
+        };
+
+        heart.className = 'cursor-heart-trail';
+        heart.textContent = '\u2665';
+        heart.style.fontSize = size + 'px';
+        heart.style.color = colors[Math.floor(Math.random() * colors.length)];
+
+        document.body.appendChild(heart);
+        particles.push(particle);
+
+        if (particles.length > maxHearts) {
+            removeParticle(particles.shift());
+        }
+
+        ensureAnimation();
+    }
+
+    document.addEventListener('pointermove', function (event) {
+        if (event.pointerType && event.pointerType !== 'mouse') {
+            return;
+        }
+
+        if (event.target && event.target.closest && event.target.closest('.memory-wall-section')) {
+            return;
+        }
+
+        const now = performance.now();
+        if (now - lastSpawn < 30) {
+            return;
+        }
+
+        lastSpawn = now;
+        createHeart(event.clientX, event.clientY, false);
+    }, { passive: true });
+
+    document.addEventListener('pointerdown', function (event) {
+        if (event.pointerType && event.pointerType !== 'mouse') {
+            return;
+        }
+
+        if (event.target && event.target.closest && event.target.closest('.memory-wall-section')) {
+            return;
+        }
+
+        for (let i = 0; i < 5; i++) {
+            setTimeout(function () {
+                createHeart(
+                    event.clientX + randomBetween(-8, 8),
+                    event.clientY + randomBetween(-8, 8),
+                    true
+                );
+            }, i * 22);
+        }
+    }, { passive: true });
+}
+
+/**
+ * 鑺辩摚椋樿惤鍔ㄧ敾锛堜粎鍦?memory-wall-section 涓や晶锛? */

@@ -1,4 +1,5 @@
-document.addEventListener('DOMContentLoaded', function () {
+(function () {
+function initArticlePlayer() {
     if (typeof Plyr === 'undefined') return;
 
     function activateVideo(video) {
@@ -130,4 +131,8 @@ document.addEventListener('DOMContentLoaded', function () {
             activateVideo(v);
         });
     }
-});
+}
+
+document.addEventListener('DOMContentLoaded', initArticlePlayer);
+document.addEventListener('app:page-ready', initArticlePlayer);
+})();

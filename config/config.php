@@ -62,4 +62,4 @@ define('LOGIN_ATTEMPT_WINDOW', 900);      // 统计窗口（秒）15 分钟
 define('LOGIN_LOCKOUT_SECONDS', 900);     // 超限后锁定时间（秒）15 分钟
 
 // 站点名称
-define('SITE_NAME', 'I Love Day');
+define('SITE_NAME', '属于我们的故事');

@@ -141,6 +141,124 @@ if (!empty($albums)) {
     }
 }
 
+$memoryWallPhotos = [];
+if (!empty($albums)) {
+    foreach ($albums as $album) {
+        $albumId = (int) $album['id'];
+        $albumUrl = '/album.php?id=' . $albumId;
+        $albumTitle = (!empty($album['is_encrypted']) && empty($currentUser)) ? '加密相册' : ($album['name'] ?? '爱情相册');
+        $albumDesc = (!empty($album['description']) && empty($album['is_encrypted']))
+            ? $album['description']
+            : '收藏在这本相册里的瞬间';
+        $albumDate = !empty($album['created_at']) ? formatDate($album['created_at'], 'Y-m-d') : '';
+        $mediaRows = [];
+
+        if (!empty($album['is_encrypted']) && empty($currentUser)) {
+            $mediaRows[] = [
+                'path' => '/assets/images/Coverloaderror.jpg',
+                'type' => 'image',
+            ];
+        } else {
+            try {
+                $rowsImg = $db->fetchAll(
+                    "SELECT COALESCE(thumbnail_path, image_path) AS path, created_at
+                     FROM album_images
+                     WHERE album_id = :id
+                     ORDER BY created_at DESC
+                     LIMIT 12",
+                    ['id' => $albumId]
+                );
+            } catch (Exception $e) {
+                $rowsImg = [];
+            }
+
+            foreach ($rowsImg as $row) {
+                if (!empty($row['path'])) {
+                    $mediaRows[] = [
+                        'path' => $row['path'],
+                        'type' => 'image',
+                        'created_at' => $row['created_at'] ?? $album['created_at'],
+                    ];
+                }
+            }
+
+            try {
+                $rowsVid = $db->fetchAll(
+                    "SELECT poster_path, created_at
+                     FROM album_videos
+                     WHERE album_id = :id AND poster_path IS NOT NULL AND poster_path <> ''
+                     ORDER BY created_at DESC
+                     LIMIT 4",
+                    ['id' => $albumId]
+                );
+            } catch (Exception $e) {
+                $rowsVid = [];
+            }
+
+            foreach ($rowsVid as $row) {
+                $mediaRows[] = [
+                    'path' => $row['poster_path'],
+                    'type' => 'video',
+                    'created_at' => $row['created_at'] ?? $album['created_at'],
+                ];
+            }
+
+            if (empty($mediaRows)) {
+                $mediaRows[] = [
+                    'path' => '/assets/images/image-placeholder.svg',
+                    'type' => 'image',
+                ];
+            }
+        }
+
+        foreach ($mediaRows as $index => $media) {
+            $path = $media['path'];
+            $src = (strpos($path, '/assets/') === 0) ? $path : upload_url($path);
+            $memoryWallPhotos[] = [
+                'id' => $albumId . '-' . $index,
+                'src' => $src,
+                'title' => $albumTitle,
+                'description' => $albumDesc,
+                'date' => $albumDate,
+                'location' => '我们的相册',
+                'url' => $albumUrl,
+                'type' => $media['type'] ?? 'image',
+            ];
+        }
+    }
+}
+
+if (empty($memoryWallPhotos)) {
+    $fallbackMemoryImages = [
+        '/assets/images/default_hero.jpg',
+        '/assets/images/image-placeholder.svg',
+        '/assets/images/Coverloaderror.jpg',
+        '/assets/images/default_hero.jpg',
+        '/assets/images/image-placeholder.svg',
+        '/assets/images/Coverloaderror.jpg',
+    ];
+
+    foreach ($fallbackMemoryImages as $index => $src) {
+        $memoryWallPhotos[] = [
+            'id' => 'empty-' . $index,
+            'src' => $src,
+            'title' => '等待第一本相册',
+            'description' => '上传照片后，这里会自动变成你们的记忆爱心墙。',
+            'date' => date('Y-m-d'),
+            'location' => '我们的相册',
+            'url' => '/albums.php',
+            'type' => 'image',
+        ];
+    }
+}
+
+$memoryWallJson = json_encode(
+    $memoryWallPhotos,
+    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+);
+
+$needsThree = true;
+
 include __DIR__ . '/views/header.php';
 ?>
 
@@ -148,6 +266,26 @@ include __DIR__ . '/views/header.php';
     <div class="section-header card-header-row">
         <h2><i class="fas fa-images"></i> 爱情相册</h2>
     </div>
+
+    <?php if (!empty($memoryWallPhotos)): ?>
+    <section class="memory-wall-section" aria-labelledby="memory-wall-title">
+        <div class="memory-wall-copy">
+            <span class="memory-wall-kicker"><i class="fas fa-heart"></i> Memory Wall</span>
+            <h3 id="memory-wall-title">把照片聚成一颗会呼吸的心</h3>
+            <p>拖拽旋转这颗心形相册球，点一张照片就能放大浏览。</p>
+        </div>
+        <div class="memory-wall-stage" id="memoryWall" aria-label="互动爱情相册墙">
+            <div class="memory-wall-halo"></div>
+            <div class="memory-wall-scene">
+                <div class="memory-wall-cluster"></div>
+            </div>
+            <div class="memory-wall-empty">正在整理照片...</div>
+            <div class="memory-wall-hint">拖拽旋转 · 点击照片预览</div>
+            <div class="memory-wall-zoom-hint">🖱️ 滚轮缩放</div>
+        </div>
+    </section>
+    <script type="application/json" id="memory-wall-data"><?php echo $memoryWallJson ?: '[]'; ?></script>
+    <?php endif; ?>
     
     <?php if (!empty($albums)): ?>
     <div class="albums-masonry">

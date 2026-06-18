@@ -139,6 +139,22 @@ if (!empty($isAlbumDetail)) {
 } elseif (!empty($isArticleDetail)) {
     $bodyClass = 'page-article-detail';
 }
+
+$pageKey = isset($pageKey) ? (string) $pageKey : '';
+if ($pageKey === '') {
+    $scriptName = basename($_SERVER['SCRIPT_NAME'] ?? '');
+    $pageKeyMap = [
+        'index.php' => 'home',
+        'albums.php' => 'albums',
+        'album.php' => 'albumDetail',
+        'articles.php' => 'articles',
+        'article.php' => 'article',
+        'messages.php' => 'messages',
+        'events.php' => 'events',
+        'login.php' => 'login',
+    ];
+    $pageKey = $pageKeyMap[$scriptName] ?? preg_replace('/\.php$/', '', $scriptName);
+}
 ?>
 <!DOCTYPE html>
 <html lang="zh-CN">
@@ -151,9 +167,10 @@ if (!empty($isAlbumDetail)) {
     <meta property="og:description" content="<?php echo e($pageDescription); ?>">
     <?php endif; ?>
     <meta property="og:title" content="<?php echo e($fullTitle); ?>">
-    <link rel="stylesheet" href="/assets/css/style.css">
+    <link rel="stylesheet" href="<?php echo e(asset('/assets/vendor/aplayer/APlayer.min.css')); ?>">
+    <link rel="stylesheet" href="<?php echo e(asset('/assets/css/style.css')); ?>">
     <?php if (!empty($isArticleDetail)): ?>
-    <link rel="stylesheet" href="/assets/css/article-detail.css">
+    <link rel="stylesheet" href="<?php echo e(asset('/assets/css/article-detail.css')); ?>">
     <?php endif; ?>
     <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/font-awesome/6.4.0/css/all.min.css"
           onerror="this.onerror=null;this.href='https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';">
@@ -162,8 +179,8 @@ if (!empty($isAlbumDetail)) {
     <div class="top-nav">
         <div class="top-nav-inner">
             <a href="/" class="top-nav-logo">
-                <span class="top-nav-logo-main"><?php echo e($siteTitle); ?></span>
-                <span class="top-nav-logo-sub">LOVE STORY</span>
+                <span class="top-nav-logo-main">Love Story</span>
+                <span class="top-nav-logo-sub">属于我们的故事</span>
             </a>
             <div class="top-nav-user">
                 <?php if ($currentUser): ?>
@@ -176,7 +193,124 @@ if (!empty($isAlbumDetail)) {
         </div>
     </div>
 
-    <header class="main-header">
+    <?php
+    // ── Hero Carousel: 收集轮播图图片 ──────────────────────────────
+    // 仅在非专辑详情页时显示轮播效果
+    $heroBannerSlides = [];
+
+    if (empty($isAlbumDetail) && empty($isArticleDetail)) {
+        // 1. 主 banner 图
+        if (!empty($homeBannerImage)) {
+            $heroBannerSlides[] = $homeBannerImage;
+        } else {
+            $heroBannerSlides[] = '/assets/images/default_hero.jpg';
+        }
+
+        // 2. 读取后台手动挑选的固定轮播图，作为第 2-6 张
+        if ($headerDb) {
+            try {
+                $slidesRow = $headerDb->fetch("SELECT value FROM settings WHERE `key` = 'home_banner_slides'");
+                $sliderRows = ($slidesRow && !empty($slidesRow['value']))
+                    ? json_decode($slidesRow['value'], true)
+                    : [];
+                if (!is_array($sliderRows)) {
+                    $sliderRows = [];
+                }
+                foreach ($sliderRows as $srow) {
+                    $spath = trim((string) $srow);
+                    if ($spath === '') {
+                        continue;
+                    }
+                    if (strpos($spath, 'http://') === 0 ||
+                        strpos($spath, 'https://') === 0 ||
+                        strpos($spath, '//') === 0 ||
+                        strpos($spath, '/') === 0) {
+                        // Absolute URLs and site-root paths can be used directly.
+                    } else {
+                        $spath = upload_url($spath);
+                    }
+                    if (!in_array($spath, $heroBannerSlides)) {
+                        $heroBannerSlides[] = $spath;
+                    }
+                    if (count($heroBannerSlides) >= 6) {
+                        break;
+                    }
+                }
+            } catch (Exception $e) {
+                // 忽略固定轮播图读取失败
+            }
+        }
+    }
+
+    $heroDistanceText = '';
+    $heroDistanceMap = null;
+    if (empty($isAlbumDetail) && empty($isArticleDetail) && $headerDb) {
+        try {
+            $distanceRows = $headerDb->fetchAll(
+                "SELECT `key`, `value` FROM settings
+                 WHERE `key` IN (
+                    'distance_enabled',
+                    'distance_manual_km',
+                    'distance_user1_lat',
+                    'distance_user1_lng',
+                    'distance_user2_lat',
+                    'distance_user2_lng',
+                    'distance_user1_place',
+                    'distance_user2_place'
+                 )"
+            );
+            $distanceSettings = [];
+            foreach ($distanceRows as $distanceRow) {
+                $distanceSettings[$distanceRow['key']] = $distanceRow['value'];
+            }
+
+            if (($distanceSettings['distance_enabled'] ?? '0') === '1') {
+                $manualDistance = trim((string) ($distanceSettings['distance_manual_km'] ?? ''));
+                $lat1 = $distanceSettings['distance_user1_lat'] ?? '';
+                $lng1 = $distanceSettings['distance_user1_lng'] ?? '';
+                $lat2 = $distanceSettings['distance_user2_lat'] ?? '';
+                $lng2 = $distanceSettings['distance_user2_lng'] ?? '';
+                $hasDistanceCoords = is_numeric($lat1) && is_numeric($lng1) && is_numeric($lat2) && is_numeric($lng2);
+
+                if ($manualDistance !== '' && is_numeric($manualDistance) && (float) $manualDistance >= 0) {
+                    $heroDistanceText = number_format((float) $manualDistance, 1);
+                } elseif ($hasDistanceCoords) {
+                    $lat1Rad = deg2rad((float) $lat1);
+                    $lat2Rad = deg2rad((float) $lat2);
+                    $deltaLat = deg2rad((float) $lat2 - (float) $lat1);
+                    $deltaLng = deg2rad((float) $lng2 - (float) $lng1);
+                    $a = sin($deltaLat / 2) * sin($deltaLat / 2)
+                        + cos($lat1Rad) * cos($lat2Rad) * sin($deltaLng / 2) * sin($deltaLng / 2);
+                    $distanceKm = 6371.0088 * 2 * atan2(sqrt($a), sqrt(max(0, 1 - $a)));
+                    $heroDistanceText = number_format($distanceKm, 1);
+                }
+
+                if ($hasDistanceCoords && $heroDistanceText !== '' && $headerUser1 && $headerUser2) {
+                    $heroDistanceMap = [
+                        'km' => $heroDistanceText,
+                        'user1_name' => $headerUser1['nickname'] ?? 'You',
+                        'user1_avatar' => $headerUser1['avatar'] ?? '/assets/images/default-avatar.svg',
+                        'user1_place' => trim((string) ($distanceSettings['distance_user1_place'] ?? '')),
+                        'user1_lat' => (float) $lat1,
+                        'user1_lng' => (float) $lng1,
+                        'user2_name' => $headerUser2['nickname'] ?? 'Ta',
+                        'user2_avatar' => $headerUser2['avatar'] ?? '/assets/images/default-avatar.svg',
+                        'user2_place' => trim((string) ($distanceSettings['distance_user2_place'] ?? '')),
+                        'user2_lat' => (float) $lat2,
+                        'user2_lng' => (float) $lng2,
+                    ];
+                }
+            }
+        } catch (Throwable $e) {
+            $heroDistanceText = '';
+            $heroDistanceMap = null;
+        }
+    }
+    ?>
+
+    <header class="main-header<?php echo (!empty($isAlbumDetail) || !empty($isArticleDetail)) ? ' main-header-page' : ' main-header-hero'; ?>">
+<?php if (!empty($isAlbumDetail) || !empty($isArticleDetail)): ?>
+        <?php /* 专辑/文章详情页：沿用原来的静态大图样式 */ ?>
         <div class="header-background"<?php if (!empty($homeBannerImage)): ?> data-bg="<?php echo e($homeBannerImage); ?>"<?php endif; ?>>
             <div class="header-overlay"></div>
             <div class="header-content">
@@ -203,7 +337,6 @@ if (!empty($isAlbumDetail)) {
                                 </span>
                             <?php endif; ?>
                             <?php
-                            // 相册详情页：加密且未登录时，用锁图标替代“已上传 X 张照片”
                             $showLockForEncryptedAlbum = isset($albumIsEncryptedForGuest) && $albumIsEncryptedForGuest;
                             ?>
                             <?php if ($showLockForEncryptedAlbum): ?>
@@ -260,6 +393,119 @@ if (!empty($isAlbumDetail)) {
                 <?php endif; ?>
             </div>
         </div>
+
+<?php else: ?>
+        <?php /* ── 首页 / 普通页面：全屏轮播 Hero ─────────────────────── */ ?>
+        <div class="hero-carousel" id="heroCarousel">
+            <?php /* 轮播图层 */ ?>
+            <div class="hero-slides" id="heroSlides">
+                <?php foreach ($heroBannerSlides as $idx => $slideUrl): ?>
+                <div class="hero-slide<?php echo $idx === 0 ? ' hero-slide-active' : ''; ?>"
+                     style="background-image: url('<?php echo e($slideUrl); ?>')">
+                </div>
+                <?php endforeach; ?>
+            </div>
+
+            <?php /* 渐变遮罩 */ ?>
+            <div class="hero-overlay"></div>
+
+            <?php /* 情侣头像 + 爱心 */ ?>
+            <div class="hero-content">
+                <?php if ($headerUser1 && $headerUser2): ?>
+                <?php if ($heroDistanceText !== ''): ?>
+                <?php if ($heroDistanceMap): ?>
+                <button
+                    type="button"
+                    class="hero-distance-badge hero-distance-button"
+                    data-distance-map
+                    data-distance-km="<?php echo e($heroDistanceMap['km']); ?>"
+                    data-user1-name="<?php echo e($heroDistanceMap['user1_name']); ?>"
+                    data-user1-avatar="<?php echo e($heroDistanceMap['user1_avatar']); ?>"
+                    data-user1-place="<?php echo e($heroDistanceMap['user1_place']); ?>"
+                    data-user1-lat="<?php echo e((string) $heroDistanceMap['user1_lat']); ?>"
+                    data-user1-lng="<?php echo e((string) $heroDistanceMap['user1_lng']); ?>"
+                    data-user2-name="<?php echo e($heroDistanceMap['user2_name']); ?>"
+                    data-user2-avatar="<?php echo e($heroDistanceMap['user2_avatar']); ?>"
+                    data-user2-place="<?php echo e($heroDistanceMap['user2_place']); ?>"
+                    data-user2-lat="<?php echo e((string) $heroDistanceMap['user2_lat']); ?>"
+                    data-user2-lng="<?php echo e((string) $heroDistanceMap['user2_lng']); ?>"
+                    aria-label="打开相聚距离地图">
+                    <span class="hero-distance-icon"><i class="fas fa-location-arrow"></i></span>
+                    <span>相距</span>
+                    <strong><?php echo e($heroDistanceText); ?></strong>
+                    <em>km</em>
+                </button>
+                <?php else: ?>
+                <div class="hero-distance-badge" aria-label="相聚距离 <?php echo e($heroDistanceText); ?> 公里">
+                    <span class="hero-distance-icon"><i class="fas fa-location-arrow"></i></span>
+                    <span>相距</span>
+                    <strong><?php echo e($heroDistanceText); ?></strong>
+                    <em>km</em>
+                </div>
+                <?php endif; ?>
+                <?php endif; ?>
+                <div class="hero-couple">
+                    <div class="hero-avatar-wrap hero-avatar-left">
+                        <div class="hero-avatar-ring">
+                            <img src="<?php echo e($headerUser1['avatar']); ?>"
+                                 alt="<?php echo e($headerUser1['nickname']); ?>"
+                                 class="hero-avatar-img">
+                        </div>
+                        <span class="hero-avatar-name"><?php echo e($headerUser1['nickname']); ?></span>
+                    </div>
+
+                    <div class="hero-heart-center">
+                        <div class="hero-heart-icon">
+                            <i class="fas fa-heart"></i>
+                        </div>
+                        <?php if (!empty($loveStartDate)): ?>
+                        <div class="hero-days-badge">
+                            <span class="hero-days-num" id="heroDaysBadge"><?php echo isset($daysTogether) ? $daysTogether : ''; ?></span>
+                            <span class="hero-days-unit">天</span>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+
+                    <div class="hero-avatar-wrap hero-avatar-right">
+                        <div class="hero-avatar-ring">
+                            <img src="<?php echo e($headerUser2['avatar']); ?>"
+                                 alt="<?php echo e($headerUser2['nickname']); ?>"
+                                 class="hero-avatar-img">
+                        </div>
+                        <span class="hero-avatar-name"><?php echo e($headerUser2['nickname']); ?></span>
+                    </div>
+                </div>
+
+                <?php if (!empty($loveStartDate)): ?>
+                <p class="hero-tagline">
+                    <?php echo e($siteTitle); ?> · 在一起的第 <strong id="heroDaysText"><?php echo isset($daysTogether) ? $daysTogether : ''; ?></strong> 天
+                </p>
+                <?php else: ?>
+                <p class="hero-tagline"><?php echo e($siteTitle); ?></p>
+                <?php endif; ?>
+
+                <?php elseif (!empty($siteTitle)): ?>
+                <div class="hero-title-only">
+                    <h1><?php echo e($siteTitle); ?></h1>
+                    <p>记录我们的小小点滴</p>
+                </div>
+                <?php endif; ?>
+            </div>
+
+            <?php /* 轮播指示点 */ ?>
+            <?php if (count($heroBannerSlides) > 1): ?>
+            <div class="hero-dots" id="heroDots">
+                <?php foreach ($heroBannerSlides as $idx => $s): ?>
+                <button class="hero-dot<?php echo $idx === 0 ? ' hero-dot-active' : ''; ?>"
+                        data-idx="<?php echo $idx; ?>"
+                        aria-label="切换到第 <?php echo $idx + 1; ?> 张背景图">
+                </button>
+                <?php endforeach; ?>
+            </div>
+            <?php endif; ?>
+        </div>
+<?php endif; ?>
+
         <div class="header-wave">
             <svg class="waves" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
                  viewBox="0 24 150 28" preserveAspectRatio="none" shape-rendering="auto">
@@ -280,22 +526,34 @@ if (!empty($isAlbumDetail)) {
     <nav class="main-nav">
         <div class="nav-buttons">
             <a href="/articles.php" class="nav-button gradient-green">
-                <i class="fas fa-book"></i>
-                <span>点点滴滴</span>
+                <span class="nav-button-kicker">Diary</span>
+                <span class="nav-button-icon"><i class="fas fa-book-open"></i></span>
+                <span class="nav-button-title">点点滴滴</span>
+                <span class="nav-button-text">把日常写成只属于我们的章节</span>
+                <span class="nav-button-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span>
             </a>
             <a href="/messages.php" class="nav-button gradient-pink">
-                <i class="fas fa-comment"></i>
-                <span>留言墙</span>
+                <span class="nav-button-kicker">Whisper</span>
+                <span class="nav-button-icon"><i class="fas fa-comment-dots"></i></span>
+                <span class="nav-button-title">留言墙</span>
+                <span class="nav-button-text">留一句此刻想说的温柔</span>
+                <span class="nav-button-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span>
             </a>
             <a href="/albums.php" class="nav-button gradient-blue">
-                <i class="fas fa-images"></i>
-                <span>爱情相册</span>
+                <span class="nav-button-kicker">Gallery</span>
+                <span class="nav-button-icon"><i class="fas fa-images"></i></span>
+                <span class="nav-button-title">爱情相册</span>
+                <span class="nav-button-text">收藏每一帧心动的光</span>
+                <span class="nav-button-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span>
             </a>
             <a href="/events.php" class="nav-button gradient-purple">
-                <i class="fas fa-calendar-days"></i>
-                <span>纪念事件</span>
+                <span class="nav-button-kicker">Milestone</span>
+                <span class="nav-button-icon"><i class="fas fa-calendar-check"></i></span>
+                <span class="nav-button-title">纪念事件</span>
+                <span class="nav-button-text">记住我们靠近的那些日期</span>
+                <span class="nav-button-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span>
             </a>
         </div>
     </nav>
 
-    <main class="page-main">
+    <main class="page-main" data-page="<?php echo e($pageKey); ?>">

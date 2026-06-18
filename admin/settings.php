@@ -1,5 +1,4 @@
 <?php
-// 新版后台 - 系统设置（移动端优先）
 header('Content-Type: text/html; charset=UTF-8');
 mb_internal_encoding('UTF-8');
 mb_http_output('UTF-8');
@@ -17,14 +16,12 @@ $currentUser = $auth->getCurrentUser();
 $error   = '';
 $success = '';
 
-// 读取当前设置
 $settings     = $db->fetchAll("SELECT `key`, `value` FROM settings");
 $settingsData = [];
 foreach ($settings as $setting) {
     $settingsData[$setting['key']] = $setting['value'];
 }
 
-// PRG 成功提示
 if (isset($_GET['success']) && $_GET['success'] === '1') {
     $success = '设置保存成功';
 }
@@ -32,7 +29,6 @@ if (isset($_GET['success']) && $_GET['success'] === '1') {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_csrf();
 
-    // 如果已有首页大图并使用旧目录 banners，则删除旧文件并清空设置，让用户重新上传
     if (!empty($settingsData['home_banner_image']) && strpos($settingsData['home_banner_image'], '/banners/') !== false) {
         if (strpos($settingsData['home_banner_image'], UPLOAD_URL) === 0) {
             $oldPath = str_replace(UPLOAD_URL, '', $settingsData['home_banner_image']);
@@ -42,11 +38,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $settingsData['home_banner_image'] = '';
     }
 
-    // 处理首页大图上传（新目录 hero_covers，避免命中广告拦截规则）
     if (isset($_FILES['home_banner_image']) && $_FILES['home_banner_image']['error'] === UPLOAD_ERR_OK) {
         $upload = uploadFile($_FILES['home_banner_image'], 'hero_covers');
         if (!empty($upload['success'])) {
-            // 删除旧的大图文件（无论是 URL 还是相对路径）
             if (!empty($settingsData['home_banner_image'])) {
                 $oldPath = $settingsData['home_banner_image'];
                 if (strpos($oldPath, UPLOAD_URL) === 0) {
@@ -54,19 +48,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 deleteFile($oldPath);
             }
-            // 只保存相对路径，便于站点迁移
             $_POST['settings']['home_banner_image'] = $upload['path'];
         } else {
             $error = $upload['message'] ?? '首页大图上传失败';
         }
     }
 
+    $existingSlidesJson = $settingsData['home_banner_slides'] ?? '[]';
+    $existingSlides = json_decode($existingSlidesJson, true) ?: [];
+
+    if (!empty($_POST['delete_banner_slides']) && is_array($_POST['delete_banner_slides'])) {
+        foreach ($_POST['delete_banner_slides'] as $delPath) {
+            $delPath = (string) $delPath;
+            if (strpos($delPath, UPLOAD_URL) === 0) {
+                deleteFile(str_replace(UPLOAD_URL, '', $delPath));
+            } elseif ($delPath !== '' && strpos($delPath, 'http') !== 0) {
+                deleteFile(ltrim($delPath, '/'));
+            }
+
+            $existingSlides = array_values(array_filter($existingSlides, function ($slidePath) use ($delPath) {
+                return $slidePath !== $delPath;
+            }));
+        }
+    }
+
+    if (!empty($_FILES['banner_slides']['name'][0])) {
+        foreach ($_FILES['banner_slides']['name'] as $index => $fileName) {
+            if ($_FILES['banner_slides']['error'][$index] !== UPLOAD_ERR_OK) {
+                continue;
+            }
+
+            $singleFile = [
+                'name' => $_FILES['banner_slides']['name'][$index],
+                'type' => $_FILES['banner_slides']['type'][$index],
+                'tmp_name' => $_FILES['banner_slides']['tmp_name'][$index],
+                'error' => $_FILES['banner_slides']['error'][$index],
+                'size' => $_FILES['banner_slides']['size'][$index],
+            ];
+
+            $upload = uploadFile($singleFile, 'hero_covers');
+            if (!empty($upload['success'])) {
+                $slidePath = UPLOAD_URL . ltrim($upload['path'], '/');
+                if (!in_array($slidePath, $existingSlides, true)) {
+                    $existingSlides[] = $slidePath;
+                }
+            }
+        }
+    }
+
+    $existingSlides = array_slice($existingSlides, 0, 5);
+    $_POST['settings']['home_banner_slides'] = json_encode(
+        array_values($existingSlides),
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+    );
+
     if (!$error && !empty($_POST['settings']) && is_array($_POST['settings'])) {
-        // 规范化布尔开关：未勾选时明确写入 '0'
         $booleanKeys = [
             'image_optimize_enabled',
             'video_upload_ignore_site_limit',
             'turnstile_enabled',
+            'distance_enabled',
         ];
         foreach ($booleanKeys as $boolKey) {
             if (!isset($_POST['settings'][$boolKey])) {
@@ -74,7 +115,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        // 上传大小设置单独校验（单位：MB，范围 1~50）
         if (isset($_POST['settings']['max_upload_size_mb'])) {
             $maxUploadMb = (int) $_POST['settings']['max_upload_size_mb'];
             if ($maxUploadMb < 1 || $maxUploadMb > 50) {
@@ -84,28 +124,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        // Turnstile：启用时必须同时填写 Site Key 与 Secret Key
+        $distanceNumericKeys = [
+            'distance_manual_km' => [0, 50000],
+            'distance_user1_lat' => [-90, 90],
+            'distance_user1_lng' => [-180, 180],
+            'distance_user2_lat' => [-90, 90],
+            'distance_user2_lng' => [-180, 180],
+        ];
+        foreach ($distanceNumericKeys as $distanceKey => $range) {
+            if (!array_key_exists($distanceKey, $_POST['settings'])) {
+                continue;
+            }
+
+            $distanceValue = trim((string) $_POST['settings'][$distanceKey]);
+            if ($distanceValue === '') {
+                $_POST['settings'][$distanceKey] = '';
+                continue;
+            }
+
+            if (!is_numeric($distanceValue)) {
+                $error = '相聚距离中的经纬度和公里数必须填写数字';
+                break;
+            }
+
+            $distanceFloat = (float) $distanceValue;
+            if ($distanceFloat < $range[0] || $distanceFloat > $range[1]) {
+                $error = '相聚距离中的经纬度或公里数超出了允许范围';
+                break;
+            }
+
+            $_POST['settings'][$distanceKey] = (string) $distanceFloat;
+        }
+
+        foreach (['distance_user1_place', 'distance_user2_place'] as $distancePlaceKey) {
+            if (array_key_exists($distancePlaceKey, $_POST['settings'])) {
+                $_POST['settings'][$distancePlaceKey] = mb_substr(
+                    trim((string) $_POST['settings'][$distancePlaceKey]),
+                    0,
+                    40,
+                    'UTF-8'
+                );
+            }
+        }
+
         if (!$error && isset($_POST['settings']['turnstile_enabled']) && $_POST['settings']['turnstile_enabled'] === '1') {
-            $tsSiteKey   = trim((string)($_POST['settings']['turnstile_site_key'] ?? ''));
-            $tsSecretKey = trim((string)($_POST['settings']['turnstile_secret_key'] ?? ''));
+            $tsSiteKey   = trim((string) ($_POST['settings']['turnstile_site_key'] ?? ''));
+            $tsSecretKey = trim((string) ($_POST['settings']['turnstile_secret_key'] ?? ''));
             if ($tsSiteKey === '' || $tsSecretKey === '') {
                 $error = '启用 Turnstile 前，请先填写完整的 Site Key 和 Secret Key。';
             } else {
-                $_POST['settings']['turnstile_site_key']   = $tsSiteKey;
+                $_POST['settings']['turnstile_site_key'] = $tsSiteKey;
                 $_POST['settings']['turnstile_secret_key'] = $tsSecretKey;
             }
         }
     }
 
     if (!$error && !empty($_POST['settings']) && is_array($_POST['settings'])) {
-        // 恋爱开始时间：支持精确到秒（datetime-local），统一转换为 "Y-m-d H:i:s" 存入数据库
         if (array_key_exists('love_date', $_POST['settings'])) {
             $loveDateInput = trim((string) $_POST['settings']['love_date']);
             if ($loveDateInput === '') {
                 $_POST['settings']['love_date'] = '';
             } else {
-                // 浏览器 datetime-local 通常为 "Y-m-dTH:i" 或 "Y-m-dTH:i:s"
-                // 同时兼容旧格式 "Y-m-d" / "Y-m-d H:i:s"
                 $normalized = str_replace(' ', 'T', $loveDateInput);
                 $dt = date_create($normalized);
                 if ($dt instanceof DateTime) {
@@ -120,16 +199,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$error && !empty($_POST['settings']) && is_array($_POST['settings'])) {
         foreach ($_POST['settings'] as $key => $value) {
             $existing = $db->fetch("SELECT id FROM settings WHERE `key` = :key", ['key' => $key]);
-
             if ($existing) {
                 $db->update('settings', [
-                    'value'      => $value,
+                    'value' => $value,
                     'updated_at' => date('Y-m-d H:i:s'),
                 ], '`key` = :key', ['key' => $key]);
             } else {
                 $db->insert('settings', [
-                    'key'        => $key,
-                    'value'      => $value,
+                    'key' => $key,
+                    'value' => $value,
                     'updated_at' => date('Y-m-d H:i:s'),
                 ]);
             }
@@ -141,7 +219,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    // 有错误则重新加载最新设置用于展示
     $settings     = $db->fetchAll("SELECT `key`, `value` FROM settings");
     $settingsData = [];
     foreach ($settings as $setting) {
@@ -150,7 +227,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $adminPage = 'settings';
-
 include __DIR__ . '/header.php';
 ?>
 
@@ -226,10 +302,7 @@ include __DIR__ . '/header.php';
                         <span class="switch-label">启用 Cloudflare Turnstile 登录验证</span>
                     </label>
                     <p style="margin:0.25rem 0 0;font-size:0.78rem;color:var(--text-light);">
-                        启用后，登录 / 注册时需要通过 Turnstile 验证，建议配合 Cloudflare 保护站点安全。
-                    </p>
-                    <p style="margin:0.25rem 0 0;font-size:0.78rem;color:var(--text-light);">
-                        启用 Cloudflare Turnstile 后，可以在很大程度上提升登录安全性，有效防止脚本暴力尝试登录。但由于 Cloudflare 在中国大陆的访问速度和稳定性不友好，请在确认当前网络环境能够正常访问 Cloudflare 后再开启此功能，否则可能会导致登录页验证码无法加载，从而无法正常登录后台。
+                        启用后，登录或注册时需要通过 Turnstile 验证，建议配合 Cloudflare 保护站点安全。
                     </p>
                 </div>
 
@@ -249,10 +322,10 @@ include __DIR__ . '/header.php';
                         type="text"
                         name="settings[turnstile_secret_key]"
                         value="<?php echo e($turnstileSecretKey); ?>"
-                        placeholder="在 Cloudflare Turnstile 控制台中获取（请妥善保管）"
+                        placeholder="在 Cloudflare Turnstile 控制台中获取"
                         style="width:100%;padding:0.55rem 0.75rem;border-radius:0.75rem;border:1px solid rgba(148,163,184,0.6);font-size:0.9rem;">
                     <div style="margin-top:0.2rem;font-size:0.78rem;color:var(--text-light);">
-                        Secret Key 仅用于服务器端验证，切勿公开。若不启用 Turnstile，可留空。
+                        Secret Key 仅用于服务器端验证，切勿公开。
                     </div>
                 </div>
             </div>
@@ -261,7 +334,7 @@ include __DIR__ . '/header.php';
                 <div class="admin-card-header">
                     <div>
                         <div class="admin-card-title">恋爱与首页</div>
-                        <div class="admin-card-subtitle">恋爱开始日期与首页大图</div>
+                        <div class="admin-card-subtitle">恋爱开始日期、相聚距离与首页大图</div>
                     </div>
                 </div>
 
@@ -271,7 +344,6 @@ include __DIR__ . '/header.php';
                     $loveDateRaw = $settingsData['love_date'] ?? '';
                     $loveDateValue = '';
                     if ($loveDateRaw !== '') {
-                        // 兼容旧数据：仅日期 或 带时间的 "Y-m-d H:i:s"
                         $normalized = str_replace(' ', 'T', $loveDateRaw);
                         $dt = date_create($normalized);
                         if ($dt instanceof DateTime) {
@@ -286,7 +358,63 @@ include __DIR__ . '/header.php';
                         value="<?php echo e($loveDateValue); ?>"
                         style="width:100%;padding:0.55rem 0.75rem;border-radius:0.75rem;border:1px solid rgba(148,163,184,0.6);font-size:0.9rem;">
                     <div style="margin-top:0.2rem;font-size:0.78rem;color:var(--text-light);">
-                        用于计算“在一起多少天”，支持精确到秒。留空时按当前日期开始计算。
+                        用于计算“在一起多少天”，支持精确到秒。
+                    </div>
+                </div>
+
+                <?php $distanceEnabled = $settingsData['distance_enabled'] ?? '0'; ?>
+                <div class="form-group" style="margin-bottom:0.75rem;padding:0.75rem;border-radius:0.9rem;background:rgba(15,23,42,0.025);border:1px solid rgba(148,163,184,0.28);">
+                    <label class="switch">
+                        <input
+                            type="checkbox"
+                            name="settings[distance_enabled]"
+                            value="1"
+                            <?php echo $distanceEnabled === '1' ? 'checked' : ''; ?>>
+                        <span class="switch-track">
+                            <span class="switch-thumb"></span>
+                        </span>
+                        <span class="switch-label">显示相聚距离</span>
+                    </label>
+                    <div style="margin-top:0.6rem;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.6rem;">
+                        <label style="display:block;font-size:0.82rem;color:var(--text-light);">
+                            手动距离（km，优先显示）
+                            <input
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                max="50000"
+                                name="settings[distance_manual_km]"
+                                value="<?php echo e($settingsData['distance_manual_km'] ?? ''); ?>"
+                                placeholder="例如 546.9"
+                                style="width:100%;margin-top:0.25rem;padding:0.5rem 0.65rem;border-radius:0.7rem;border:1px solid rgba(148,163,184,0.6);font-size:0.86rem;">
+                        </label>
+                        <div style="font-size:0.78rem;color:var(--text-light);line-height:1.6;align-self:end;">
+                            留空时会根据下面两组经纬度自动计算。填写地点名称后，前台距离地图会显示对应城市标签。
+                        </div>
+                        <label style="display:block;font-size:0.82rem;color:var(--text-light);">
+                            你的地点名称
+                            <input type="text" name="settings[distance_user1_place]" value="<?php echo e($settingsData['distance_user1_place'] ?? ''); ?>" placeholder="Shanghai - Sunny" maxlength="40" style="width:100%;margin-top:0.25rem;padding:0.5rem 0.65rem;border-radius:0.7rem;border:1px solid rgba(148,163,184,0.6);font-size:0.86rem;">
+                        </label>
+                        <label style="display:block;font-size:0.82rem;color:var(--text-light);">
+                            另一半的地点名称
+                            <input type="text" name="settings[distance_user2_place]" value="<?php echo e($settingsData['distance_user2_place'] ?? ''); ?>" placeholder="Beijing - Cloudy" maxlength="40" style="width:100%;margin-top:0.25rem;padding:0.5rem 0.65rem;border-radius:0.7rem;border:1px solid rgba(148,163,184,0.6);font-size:0.86rem;">
+                        </label>
+                        <label style="display:block;font-size:0.82rem;color:var(--text-light);">
+                            你的纬度
+                            <input type="number" step="0.000001" min="-90" max="90" name="settings[distance_user1_lat]" value="<?php echo e($settingsData['distance_user1_lat'] ?? ''); ?>" placeholder="31.230416" style="width:100%;margin-top:0.25rem;padding:0.5rem 0.65rem;border-radius:0.7rem;border:1px solid rgba(148,163,184,0.6);font-size:0.86rem;">
+                        </label>
+                        <label style="display:block;font-size:0.82rem;color:var(--text-light);">
+                            你的经度
+                            <input type="number" step="0.000001" min="-180" max="180" name="settings[distance_user1_lng]" value="<?php echo e($settingsData['distance_user1_lng'] ?? ''); ?>" placeholder="121.473701" style="width:100%;margin-top:0.25rem;padding:0.5rem 0.65rem;border-radius:0.7rem;border:1px solid rgba(148,163,184,0.6);font-size:0.86rem;">
+                        </label>
+                        <label style="display:block;font-size:0.82rem;color:var(--text-light);">
+                            另一半的纬度
+                            <input type="number" step="0.000001" min="-90" max="90" name="settings[distance_user2_lat]" value="<?php echo e($settingsData['distance_user2_lat'] ?? ''); ?>" placeholder="39.904200" style="width:100%;margin-top:0.25rem;padding:0.5rem 0.65rem;border-radius:0.7rem;border:1px solid rgba(148,163,184,0.6);font-size:0.86rem;">
+                        </label>
+                        <label style="display:block;font-size:0.82rem;color:var(--text-light);">
+                            另一半的经度
+                            <input type="number" step="0.000001" min="-180" max="180" name="settings[distance_user2_lng]" value="<?php echo e($settingsData['distance_user2_lng'] ?? ''); ?>" placeholder="116.407396" style="width:100%;margin-top:0.25rem;padding:0.5rem 0.65rem;border-radius:0.7rem;border:1px solid rgba(148,163,184,0.6);font-size:0.86rem;">
+                        </label>
                     </div>
                 </div>
 
@@ -294,7 +422,6 @@ include __DIR__ . '/header.php';
                     <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">首页大图地址</label>
                     <?php
                     $hasHomeBannerSetting = array_key_exists('home_banner_image', $settingsData);
-                    // 若尚未保存过该设置，则展示静态默认图路径，避免依赖 uploads 目录
                     $homeBannerSetting = $hasHomeBannerSetting ? $settingsData['home_banner_image'] : '/assets/images/default_hero.jpg';
                     ?>
                     <input
@@ -303,9 +430,6 @@ include __DIR__ . '/header.php';
                         value="<?php echo e($homeBannerSetting); ?>"
                         placeholder="图片 URL / 外链图片地址"
                         style="width:100%;padding:0.55rem 0.75rem;border-radius:0.75rem;border:1px solid rgba(148,163,184,0.6);font-size:0.9rem;">
-                    <div style="margin-top:0.2rem;font-size:0.78rem;color:var(--text-light);">
-                        如果同时上传了图片，将优先使用上传的新图片。
-                    </div>
                 </div>
 
                 <div class="form-group">
@@ -322,6 +446,51 @@ include __DIR__ . '/header.php';
             </div>
         </section>
 
+        <?php
+        $slidesJson = $settingsData['home_banner_slides'] ?? '[]';
+        $slidesList = array_slice(json_decode($slidesJson, true) ?: [], 0, 5);
+        ?>
+        <section class="admin-grid" style="margin-bottom:0.75rem;">
+            <div class="admin-card" style="grid-column:1/-1;">
+                <div class="admin-card-header">
+                    <div>
+                        <div class="admin-card-title">首页轮播图管理</div>
+                        <div class="admin-card-subtitle">手动挑选最多 5 张固定图片，作为首页第 2 到第 6 张轮播图</div>
+                    </div>
+                </div>
+
+                <?php if (!empty($slidesList)): ?>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0.75rem;margin-bottom:1rem;">
+                    <?php foreach ($slidesList as $slideUrl): ?>
+                    <div style="position:relative;border-radius:12px;overflow:hidden;aspect-ratio:16/9;background:#f3f4f6;">
+                        <img src="<?php echo e($slideUrl); ?>" alt="轮播图" style="width:100%;height:100%;object-fit:cover;display:block;">
+                        <label style="position:absolute;top:6px;right:6px;display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:rgba(239,68,68,0.88);cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,0.25);" title="勾选后保存即可删除">
+                            <input type="checkbox" name="delete_banner_slides[]" value="<?php echo e($slideUrl); ?>" style="display:none;">
+                            <i class="fas fa-trash-can" style="color:#fff;font-size:0.72rem;"></i>
+                        </label>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                <?php else: ?>
+                <p style="margin:0 0 0.75rem;font-size:0.85rem;color:var(--text-light);">
+                    当前还没有额外轮播图，首页只会显示主 Banner 图。
+                </p>
+                <?php endif; ?>
+
+                <div class="form-group">
+                    <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">添加固定轮播图（可一次多选，最多共 5 张）</label>
+                    <input type="file" name="banner_slides[]" accept="image/*" multiple style="font-size:0.85rem;">
+                    <?php
+                    $bannerMaxBytes2 = get_max_upload_size_bytes();
+                    $bannerMaxMb2    = round($bannerMaxBytes2 / 1024 / 1024, 1);
+                    ?>
+                    <div style="margin-top:0.2rem;font-size:0.78rem;color:var(--text-light);">
+                        建议 16:9 横向大图，宽度不小于 1200px，单文件最大约 <?php echo $bannerMaxMb2; ?>MB。
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <section class="admin-grid">
             <div class="admin-card">
                 <div class="admin-card-header">
@@ -333,10 +502,7 @@ include __DIR__ . '/header.php';
 
                 <div class="form-group" style="margin-bottom:0.75rem;">
                     <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">图片压缩与 WebP 优化</label>
-                    <?php
-                    // 默认开启图片压缩与 WebP 优化
-                    $imageOptimizeEnabled = $settingsData['image_optimize_enabled'] ?? '1';
-                    ?>
+                    <?php $imageOptimizeEnabled = $settingsData['image_optimize_enabled'] ?? '1'; ?>
                     <label class="switch">
                         <input
                             type="checkbox"
@@ -348,10 +514,6 @@ include __DIR__ . '/header.php';
                         </span>
                         <span class="switch-label">启用图片压缩与 WebP 优化（推荐）</span>
                     </label>
-                    <p style="margin:0.25rem 0 0;font-size:0.78rem;color:var(--text-light);">
-                        开启后，新上传的图片会自动按比例缩小（长边约 2560 像素）并进行适度压缩，同时为 JPEG/PNG 生成一份 WebP 副本，用于前台优先加载以减轻带宽压力。
-                        仅对之后上传的图片生效，已有图片不受影响。
-                    </p>
                 </div>
 
                 <div class="form-group" style="margin-bottom:0.75rem;">
@@ -361,8 +523,6 @@ include __DIR__ . '/header.php';
                     if ($maxUploadSizeMb === '' || !is_numeric($maxUploadSizeMb)) {
                         $maxUploadSizeMb = 15;
                     }
-
-                    // 计算服务器层面的硬上限（来自 php.ini）
                     $serverUploadLimitMb = null;
                     $serverLimits = [];
                     foreach (['upload_max_filesize', 'post_max_size'] as $iniKey) {
@@ -383,18 +543,16 @@ include __DIR__ . '/header.php';
                         value="<?php echo e($maxUploadSizeMb); ?>"
                         style="width:100%;padding:0.55rem 0.75rem;border-radius:0.75rem;border:1px solid rgba(148,163,184,0.6);font-size:0.9rem;">
                     <div style="margin-top:0.2rem;font-size:0.78rem;color:var(--text-light);">
-                        默认 15MB，取值范围 1～50MB。实际生效值不能超过服务器的 <code>upload_max_filesize</code> 和 <code>post_max_size</code>。
+                        默认 15MB，取值范围 1 到 50MB。
                         <?php if ($serverUploadLimitMb !== null): ?>
-                            当前服务器单个上传文件硬上限约 <?php echo $serverUploadLimitMb; ?>MB。
+                            当前服务器硬上限约 <?php echo $serverUploadLimitMb; ?>MB。
                         <?php endif; ?>
                     </div>
                 </div>
 
                 <div class="form-group" style="margin-bottom:0.75rem;">
+                    <?php $videoIgnoreLimit = $settingsData['video_upload_ignore_site_limit'] ?? '0'; ?>
                     <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">视频上传大小限制</label>
-                    <?php
-                    $videoIgnoreLimit = $settingsData['video_upload_ignore_site_limit'] ?? '0';
-                    ?>
                     <label class="switch">
                         <input
                             type="checkbox"
@@ -404,11 +562,8 @@ include __DIR__ . '/header.php';
                         <span class="switch-track">
                             <span class="switch-thumb"></span>
                         </span>
-                        <span class="switch-label">视频上传仅受服务器限制（忽略上面的站点单文件大小限制）</span>
+                        <span class="switch-label">视频上传仅受服务器限制</span>
                     </label>
-                    <p style="margin:0.25rem 0 0;font-size:0.78rem;color:var(--text-light);">
-                        开启后，视频上传不再受“单文件最大上传大小（MB）”限制，仅受服务器 <code>upload_max_filesize</code> 与 <code>post_max_size</code> 控制。图片等其它上传仍按上面的站点限制执行。
-                    </p>
                 </div>
 
                 <div class="form-group" style="margin-bottom:0.75rem;">
@@ -417,11 +572,8 @@ include __DIR__ . '/header.php';
                         type="text"
                         name="settings[site_footer_copyright]"
                         value="<?php echo e($settingsData['site_footer_copyright'] ?? ''); ?>"
-                        placeholder="例如：Copyright © <?php echo date('Y'); ?> 某某情侣 All Rights Reserved."
+                        placeholder="例如：Copyright © 2026 I Love Day"
                         style="width:100%;padding:0.55rem 0.75rem;border-radius:0.75rem;border:1px solid rgba(148,163,184,0.6);font-size:0.9rem;">
-                    <div style="margin-top:0.2rem;font-size:0.78rem;color:var(--text-light);">
-                        留空时，将使用默认的版权信息（站点名称 + 年份）。可以填写纯文字内容。
-                    </div>
                 </div>
 
                 <div class="form-group" style="margin-bottom:0.75rem;">
@@ -432,20 +584,14 @@ include __DIR__ . '/header.php';
                         value="<?php echo e($settingsData['icp_beian'] ?? ''); ?>"
                         placeholder="例如：粤ICP备2025079898号-1"
                         style="width:100%;padding:0.55rem 0.75rem;border-radius:0.75rem;border:1px solid rgba(148,163,184,0.6);font-size:0.9rem;">
-                    <div style="margin-top:0.2rem;font-size:0.78rem;color:var(--text-light);">
-                        填写后会显示在网站底部，可点击跳转备案查询页面。留空则不显示。
-                    </div>
                 </div>
 
                 <div class="form-group" style="margin-bottom:0.75rem;">
                     <label style="display:block;font-size:0.85rem;margin-bottom:0.25rem;">统计代码（可选）</label>
                     <textarea
                         name="settings[site_analytics_code]"
-                        placeholder="在这里粘贴统计平台提供的代码，例如 Google Analytics、百度统计等"
+                        placeholder="在这里粘贴统计平台提供的代码"
                         style="width:100%;min-height:120px;padding:0.55rem 0.75rem;border-radius:0.75rem;border:1px solid rgba(148,163,184,0.6);font-size:0.86rem;resize:vertical;"><?php echo e($settingsData['site_analytics_code'] ?? ''); ?></textarea>
-                    <div style="margin-top:0.2rem;font-size:0.78rem;color:var(--text-light);">
-                        支持完整的 &lt;script&gt;、&lt;noscript&gt; 等代码片段，保存后会自动插入到网站所有页面底部（&lt;/body&gt; 之前）。
-                    </div>
                 </div>
             </div>
 
@@ -458,17 +604,13 @@ include __DIR__ . '/header.php';
                 </div>
 
                 <p style="font-size:0.85rem;color:var(--text-light);margin-bottom:0.75rem;">
-                    保存后，新设置会立即生效。涉及首页大图等资源的修改，可能需要刷新前台页面才能看到最新效果。
+                    保存后，新设置会立即生效。涉及首页资源的修改，刷新前台页面即可看到结果。
                 </p>
 
                 <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">
                     <i class="fas fa-save"></i>
                     <span>保存设置</span>
                 </button>
-
-                <div style="margin-top:0.5rem;font-size:0.78rem;color:var(--text-light);text-align:center;">
-                    如果保存设置后出现异常，可以使用底部“旧版后台”入口回到旧设置页面排查。
-                </div>
             </div>
         </section>
     </form>

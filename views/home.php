@@ -649,9 +649,23 @@ if (!empty($albums)) {
                         <?php endif; ?>
                     </div>
                 </div>
-                <a href="/album.php?id=<?php echo $album['id']; ?>" class="btn-view">
-                    <i class="fas fa-arrow-right"></i>
-                </a>
+                <div class="album-card-actions">
+                    <?php if (!empty($currentUser)): ?>
+                    <button
+                        type="button"
+                        class="btn-view album-upload-trigger"
+                        data-album-upload
+                        data-album-id="<?php echo (int) $album['id']; ?>"
+                        data-album-name="<?php echo e($album['name']); ?>"
+                        data-csrf-token="<?php echo e(csrf_token()); ?>"
+                        aria-label="上传照片到 <?php echo e($album['name']); ?>">
+                        <i class="fas fa-cloud-arrow-up"></i>
+                    </button>
+                    <?php endif; ?>
+                    <a href="/album.php?id=<?php echo $album['id']; ?>" class="btn-view" aria-label="进入相册">
+                        <i class="fas fa-arrow-right"></i>
+                    </a>
+                </div>
             </div>
         </div>
         <?php endforeach; ?>

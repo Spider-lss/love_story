@@ -439,7 +439,7 @@ include __DIR__ . '/views/header.php';
 ?>
 
     <!-- 仅文章详情页加载本地 Plyr 播放器与初始化脚本 -->
-    <link rel="stylesheet" href="/assets/vendor/plyr/plyr.css">
+    <link rel="stylesheet" href="<?php echo e(asset('/assets/vendor/plyr/plyr.css')); ?>">
     <style>
         /* 统一视频播放器圆角，避免四角露出黑色底 */
         .plyr--video,
@@ -451,8 +451,8 @@ include __DIR__ . '/views/header.php';
             border-radius: 0;
         }
     </style>
-    <script src="/assets/vendor/plyr/plyr.polyfilled.min.js"></script>
-    <script src="/assets/js/article-player.js"></script>
+    <script src="<?php echo e(asset('/assets/vendor/plyr/plyr.polyfilled.min.js')); ?>"></script>
+    <script src="<?php echo e(asset('/assets/js/article-player.js')); ?>"></script>
 
 <section class="content-section">
     <div class="section-header">

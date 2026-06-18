@@ -18,6 +18,38 @@ function url($path = '') {
 }
 
 /**
+ * Generate a versioned public asset URL.
+ *
+ * Development can use filemtime; production can switch ASSET_VERSION_STRATEGY
+ * to "hash" in config.php for content-based cache busting.
+ */
+function asset($path) {
+    if (preg_match('#^https?://#i', $path) || strpos($path, '//') === 0) {
+        return $path;
+    }
+
+    $path = '/' . ltrim((string) $path, '/');
+    $absolutePath = dirname(__DIR__) . $path;
+    $version = '';
+
+    if (is_file($absolutePath)) {
+        $strategy = defined('ASSET_VERSION_STRATEGY') ? ASSET_VERSION_STRATEGY : 'mtime';
+        if ($strategy === 'hash') {
+            $hash = @md5_file($absolutePath);
+            $version = $hash ? substr($hash, 0, 8) : '';
+        } else {
+            $version = (string) @filemtime($absolutePath);
+        }
+    }
+
+    if ($version === '') {
+        return $path;
+    }
+
+    return $path . (strpos($path, '?') === false ? '?' : '&') . 'v=' . rawurlencode($version);
+}
+
+/**
  * 发送重定向并结束脚本
  */
 function redirect($url) {
@@ -316,6 +348,20 @@ function optimize_uploaded_image(string $absolutePath): void {
 
     $dstW = (int)round($srcW * $scale);
     $dstH = (int)round($srcH * $scale);
+
+    // GD decodes the whole image into memory. Large camera photos can exceed
+    // PHP's default 128MB memory_limit even when the uploaded file is small.
+    $memoryLimit = ini_get('memory_limit');
+    $memoryLimitBytes = ($memoryLimit === false || trim((string) $memoryLimit) === '-1')
+        ? 0
+        : parse_php_size_to_bytes((string) $memoryLimit);
+    if ($memoryLimitBytes > 0) {
+        $availableBytes = $memoryLimitBytes - memory_get_usage(true);
+        $estimatedBytes = ($srcW * $srcH * 8) + ($dstW * $dstH * 4) + (12 * 1024 * 1024);
+        if ($availableBytes > 0 && $estimatedBytes > ($availableBytes * 0.82)) {
+            return;
+        }
+    }
 
     // 使用 GD 做基础压缩，尽量保持简单稳定
     switch ($mime) {

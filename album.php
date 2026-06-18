@@ -204,6 +204,27 @@ include __DIR__ . '/views/header.php';
                 <p>当前相册已加密，请登录后双方可见</p>
             </div>
         <?php else: ?>
+            <?php if (!empty($currentUser)): ?>
+                <div class="album-front-upload glass-card">
+                    <div class="album-front-upload-copy">
+                        <span class="album-front-upload-kicker">
+                            <i class="fas fa-cloud-arrow-up"></i>
+                            上传照片
+                        </span>
+                        <strong>把新的回忆放进这个相册</strong>
+                    </div>
+                    <button
+                        type="button"
+                        class="album-front-upload-btn"
+                        data-album-upload
+                        data-album-id="<?php echo (int) $album['id']; ?>"
+                        data-album-name="<?php echo e($album['name']); ?>"
+                        data-csrf-token="<?php echo e(csrf_token()); ?>">
+                        <i class="fas fa-plus"></i>
+                        <span>选择照片</span>
+                    </button>
+                </div>
+            <?php endif; ?>
             <?php if (empty($images) && empty($videos)): ?>
                 <div class="empty-state glass-card">
                     <i class="fas fa-image"></i>
@@ -361,7 +382,7 @@ include __DIR__ . '/views/header.php';
     </div>
 </div>
 
-<link rel="stylesheet" href="/assets/vendor/plyr/plyr.css">
+<link rel="stylesheet" href="<?php echo e(asset('/assets/vendor/plyr/plyr.css')); ?>">
 <style>
 .album-page-section {
     padding-top: 0;
@@ -734,6 +755,6 @@ document.addEventListener('DOMContentLoaded', function () {
 });
 </script>
 
-<script src="/assets/vendor/plyr/plyr.polyfilled.min.js"></script>
+<script src="<?php echo e(asset('/assets/vendor/plyr/plyr.polyfilled.min.js')); ?>"></script>
 
 <?php include __DIR__ . '/views/footer.php'; ?>

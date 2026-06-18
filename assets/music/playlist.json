@@ -1,0 +1,36 @@
+{
+  "enabled": true,
+  "defaultVolume": 0.5,
+  "theme": "#c79b7a",
+  "loop": "all",
+  "order": "list",
+  "autoplay": true,
+  "remember": true,
+  "showWhenEmpty": true,
+  "audio": [
+    {
+      "name": "\u5728\u4f60\u7684\u8eab\u8fb9",
+      "artist": "\u76db\u54f2",
+      "url": "/assets/music/tracks/%E5%9C%A8%E4%BD%A0%E7%9A%84%E8%BA%AB%E8%BE%B9.mp3",
+      "cover": "/assets/music/covers/%E5%9C%A8%E4%BD%A0%E7%9A%84%E8%BA%AB%E8%BE%B9.jpg"
+    },
+    {
+      "name": "\u5bcc\u58eb\u5c71\u4e0b",
+      "artist": "\u9648\u5955\u8fc5",
+      "url": "/assets/music/tracks/%E5%AF%8C%E5%A3%AB%E5%B1%B1%E4%B8%8B.mp3",
+      "cover": "/assets/music/covers/%E5%AF%8C%E5%A3%AB%E5%B1%B1%E4%B8%8B.jpg"
+    },
+    {
+      "name": "\u65c5\u884c\u7684\u610f\u4e49",
+      "artist": "\u9648\u7eee\u8d1e",
+      "url": "/assets/music/tracks/%E6%97%85%E8%A1%8C%E7%9A%84%E6%84%8F%E4%B9%89.mp3",
+      "cover": "/assets/music/covers/%E6%97%85%E8%A1%8C%E7%9A%84%E6%84%8F%E4%B9%89.jpg"
+    },
+    {
+      "name": "\u70df\u5e55",
+      "artist": "\u9648\u5ffb\u73a5",
+      "url": "/assets/music/tracks/%E7%83%9F%E5%B9%95.mp3",
+      "cover": "/assets/music/covers/%E7%83%9F%E5%B9%95.jpg"
+    }
+  ]
+}
