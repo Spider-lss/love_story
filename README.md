@@ -1,10 +1,12 @@
-# I Love Day
+# Love Story
 
-一个面向情侣双人使用的纪念网站项目，基于原仓库 [MiTaosot/I_Love_Day](https://github.com/MiTaosot/I_Love_Day) 做了本地复现和持续定制。
+一个面向情侣双人使用的纪念网站项目，基于原仓库 [MiTaosot/I_Love_Day](https://github.com/MiTaosot/I_Love_Day) 与参考做了本地复现和持续定制。
 
 这份 README 以当前项目为准，重点说明怎么运行、怎么登录、怎么部署，以及现在已经有哪些功能。
 
 ## 项目简介
+<img width="2467" height="1401" alt="image" src="https://github.com/user-attachments/assets/35f70c1c-06a8-44d6-ba74-a1c961d5d156" />
+<img width="2413" height="1158" alt="image" src="https://github.com/user-attachments/assets/feb02b46-11b4-4ac5-9b6c-22be51c914b3" />
 
 这个站点适合用来记录两个人的日常和纪念内容，核心形态包括：
 
