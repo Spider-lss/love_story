@@ -1,30 +1,47 @@
-# 配置文件(由安装向导自动生成)
+# Local runtime config
 /config/database.php
+/config/*.local.php
+.env
+.env.*
 
-# 上传文件
+# User generated uploads
 /uploads/*
 !/uploads/.gitkeep
 
-# 安装标记
+# Music media files are server/local assets.
+# Keep playlist.json in Git, but do not track real audio/cover files.
+/assets/music/tracks/*
+!/assets/music/tracks/.gitkeep
+/assets/music/covers/*
+!/assets/music/covers/.gitkeep
+
+# Install/runtime markers
 .installed
 enable_install.lock
 
-# 日志文件
+# Backups and database dumps
+*.sql
+*.zip
+*.tar
+*.tar.gz
+*.7z
+
+# Logs
 *.log
 
-# 系统文件
+# OS files
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# IDE
+# IDE/editor
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 
-# 临时文件
+# Temporary/cache files
 *.tmp
 *.bak
 *.cache
